@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Reise anlegen – Trainer</title>
+<style>
+:root{
+  --bg:#f4f5f2; --card:#fff; --ink:#1d2421; --mute:#66706b; --line:#dfe3dd;
+  --accent:#1f6b4f; --accent-ink:#fff; --warn:#a15c00; --warn-bg:#fff4e0; --calc:#e6f0f7;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:860px;margin:0 auto;padding:16px 14px 80px}
+header.top{padding:18px 0 8px}
+header.top h1{font-size:1.5rem;margin:0 0 4px;letter-spacing:-.01em}
+header.top p{margin:0;color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
+.card h2{font-size:1.05rem;margin:0 0 4px}
+.card .hint{color:var(--mute);font-size:.9rem;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid .full{grid-column:1/-1}
+@media(max-width:560px){.grid{grid-template-columns:1fr}}
+label{display:block;font-size:.8rem;color:var(--mute);margin-bottom:3px}
+input,select,textarea,button{font:inherit}
+input[type=text],input[type=date],input[type=time],input[type=number],select,textarea{
+  width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+textarea{min-height:130px;resize:vertical}
+.pair{display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
+.btn{display:inline-block;padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn.small{padding:6px 10px;font-size:.85rem}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.drop{border:2px dashed #b9c2bb;border-radius:12px;padding:22px;text-align:center;color:var(--mute);cursor:pointer;background:#fafbf9}
+.drop.over{border-color:var(--accent);background:#eef6f1}
+.drop strong{color:var(--ink)}
+.rows{margin-top:14px;display:flex;flex-direction:column;gap:12px}
+.bcard{border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;grid-template-columns:200px 1fr;gap:12px;align-items:start}
+.bcard.check{border-color:#e4b866}
+@media(max-width:700px){.bcard{grid-template-columns:1fr}.bprev{max-width:260px}}
+.bprev{position:relative}
+.bprev img{width:100%;border:1px solid var(--line);border-radius:6px;display:block;cursor:zoom-in;background:#fff}
+.bprev .noprev{border:1px dashed var(--line);border-radius:6px;padding:28px 8px;text-align:center;color:var(--mute);font-size:.85rem}
+.bprev .bnum{position:absolute;top:6px;left:6px;background:var(--ink);color:#fff;font-size:.72rem;padding:2px 7px;border-radius:10px}
+.rrow{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(130px,1.2fr) minmax(92px,1fr) 66px 80px auto;gap:8px;align-items:end}
+@media(max-width:700px){.rrow{grid-template-columns:1fr 1fr}.rrow .typ{grid-column:1/-1}}
+.rrow .del{background:none;border:0;color:#a33;cursor:pointer;font-size:1.2rem;padding:6px}
+.notes{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.note{border-left:4px solid #b8beb9;background:#f6f7f4;padding:6px 9px;border-radius:0 8px 8px 0;font-size:.85rem;line-height:1.35}
+.note.ok{border-color:var(--accent)}
+.note.betrag{border-color:#f2c200;background:#fffbe6}
+.note.datum{border-color:#5aa0d8;background:#eef6fc}
+.note.warn{border-color:#d98a00;background:var(--warn-bg)}
+.note.edit{border-color:#8a6fd1;background:#f4f0fc}
+.bcard textarea{min-height:0}
+dialog#zoom{border:0;padding:0;background:transparent;max-width:96vw;max-height:96vh}
+dialog#zoom::backdrop{background:rgba(0,0,0,.6)}
+dialog#zoom img{display:block;max-width:96vw;max-height:94vh;background:#fff;border-radius:6px}
+.warnings{margin:12px 0 0;padding:10px 12px;border-radius:8px;background:var(--warn-bg);color:var(--warn);font-size:.9rem}
+.warnings ul{margin:4px 0 0 18px;padding:0}
+.totals{display:flex;justify-content:space-between;margin-top:12px;font-weight:600}
+.status{font-size:.85rem;color:var(--mute);margin-top:8px;min-height:1.2em}
+
+.link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}
+dialog#rep{border:1px solid var(--line);border-radius:12px;padding:16px;width:min(640px,94vw);color:var(--ink)}
+dialog#rep::backdrop{background:rgba(0,0,0,.35)}
+dialog#rep h2{margin:0 0 4px;font-size:1.05rem}
+dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-height:220px}
+
+/* ---- Formular-Vorschau / Druck (Nachbau des DTB-Formulars, 1 u = 1 Pixel des Originals bei 200 dpi) ---- */
+.sheetwrap{overflow-x:auto;padding:4px 0}
+.sheet{--u:.1265mm;width:calc(1295*var(--u) + 20mm);margin:0 auto 14px;background:#fff;color:#000;border:1px solid var(--line);padding:10mm;
+  font:calc(22*var(--u))/1 Arial,Helvetica,"Liberation Sans",sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@media(max-width:760px){.sheet{zoom:.8}}
+@media(max-width:480px){.sheet{zoom:.44}}
+.f{width:calc(1295*var(--u));position:relative}
+.head{position:relative;height:calc(288*var(--u))}
+.head .t{position:absolute;left:0;top:calc(10*var(--u));width:calc(626*var(--u));text-align:center}
+.head .t b{display:block}
+.head .t .ta{font-size:calc(37*var(--u));margin-bottom:calc(8*var(--u))}
+.head .t .tb{font-size:calc(26*var(--u));text-decoration:underline;margin-bottom:calc(4*var(--u))}
+.head .t .tc{font-size:calc(26*var(--u))}
+.head img{position:absolute;left:calc(1073*var(--u));top:calc(18*var(--u));width:calc(204*var(--u))}
+.head .stempel{position:absolute;left:calc(431*var(--u));width:calc(600*var(--u));text-align:center;top:calc(118*var(--u))}
+.g{display:grid;height:calc(29.5*var(--u));align-items:end;position:relative}
+.g.h{height:calc(25*var(--u))}
+.c{padding:0 calc(5*var(--u));white-space:nowrap;overflow:hidden;line-height:calc(27*var(--u));height:calc(29.5*var(--u))}
+.g.h .c{height:calc(25*var(--u));line-height:calc(22*var(--u));font-size:calc(19*var(--u));text-align:center;border-bottom:2px solid #000}
+.g.h .c.nb{border:0}
+.gr{background:#ecf0e0}.or{background:#fde9d9}.bl{background:#dbeef3}
+.d{border-bottom:1px dotted #000}
+.r{text-align:right}.m{text-align:center}.bd{font-weight:bold}.ul{text-decoration:underline}
+.sm{font-size:calc(17*var(--u))}
+.sp{height:calc(30*var(--u))}
+.kopf{border:2px solid #000;box-sizing:border-box;overflow:hidden}
+.kopf .g{height:calc(29.5*var(--u))}
+.body{position:relative}
+.box{position:absolute;left:calc(1069*var(--u));top:0;bottom:0;width:calc(222*var(--u));border:2px solid #000;padding:calc(6*var(--u)) calc(5*var(--u));font-size:calc(19*var(--u));font-weight:bold}
+.tot{position:absolute;left:calc(1071*var(--u));width:calc(123*var(--u));height:calc(29.5*var(--u));bottom:0}
+.tot.c{padding:0 calc(5*var(--u))}
+.eur{position:absolute;left:calc(1199*var(--u));bottom:0;line-height:calc(27*var(--u));font-weight:bold}
+.mbox{height:calc(62*var(--u));padding:calc(3*var(--u)) calc(5*var(--u));width:calc(847*var(--u));overflow:hidden;white-space:pre-wrap;line-height:calc(26*var(--u))}
+.fbox{border:2px solid #000;width:calc(1295*var(--u));margin-top:calc(30*var(--u));padding-bottom:calc(55*var(--u))}
+.fbox .sm{line-height:calc(26*var(--u));padding:0 calc(3*var(--u))}
+.achtung{display:flex;gap:calc(12*var(--u));margin-top:calc(14*var(--u))}
+.achtung span:first-child{background:#dbeef3;padding:calc(4*var(--u)) calc(5*var(--u));width:calc(800*var(--u));white-space:nowrap}
+.page2 .txt{white-space:pre-wrap;font-size:calc(26*var(--u));line-height:calc(36*var(--u));margin-top:calc(20*var(--u))}
+.page2 h3{font-size:calc(34*var(--u));margin:0}
+
+@media print{
+  @page{size:A4;margin:10mm 15mm 8mm}
+  body{background:#fff}
+  .no-print{display:none!important}
+  .wrap{padding:0;max-width:none}
+  .card.preview{border:0;padding:0;margin:0}
+  .sheetwrap{overflow:visible;padding:0}
+  .sheet{border:0;margin:0;padding:0;width:auto;zoom:1}
+  .sheet.page2{break-before:page}
+}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Reise anlegen</h1>
+    <p>Für Trainer: Reisedaten einmal eintragen, dann Link oder Datei an die Athleten schicken. Nichts wird hochgeladen.</p>
+  </header>
+  <section class="card">
+    <div class="grid">
+      <div><label for="von">Reise von</label><input type="text" id="von"></div>
+      <div><label for="nach">nach</label><input type="text" id="nach"></div>
+      <div class="full"><label for="zweck">Zweck der Reise (Nummer, Veranstaltung)</label><input type="text" id="zweck" placeholder="z. B. 52533605, WC-4_EOC"></div>
+      <div><label>Beginn der Reise</label><div class="pair"><input type="date" id="rbD"><input type="time" id="rbT"></div></div>
+      <div><label>Ende der Reise</label><div class="pair"><input type="date" id="reD"><input type="time" id="reT"></div></div>
+      <div><label>Beginn des Dienstgeschäftes</label><div class="pair"><input type="date" id="dbD"><input type="time" id="dbT"></div></div>
+      <div><label>Ende des Dienstgeschäftes</label><div class="pair"><input type="date" id="deD"><input type="time" id="deT"></div></div>
+    </div>
+    <div class="btns">
+      <button class="btn primary" id="copyLink">Link kopieren</button>
+      <button class="btn" id="dl">Reise-Datei herunterladen</button>
+    </div>
+    <div class="status" id="st"></div>
+    <label for="out" style="margin-top:12px">Link</label>
+    <textarea id="out" readonly rows="3" style="min-height:0;font:12px/1.3 ui-monospace,Menlo,monospace"></textarea>
+  </section>
+</div>
+<script type="module">
+const KEYS = ['von', 'nach', 'zweck', 'rbD', 'rbT', 'reD', 'reT', 'dbD', 'dbT', 'deD', 'deT'];
+const $ = (s) => document.querySelector(s);
+const data = () => Object.fromEntries(KEYS.map((k) => [k, $('#' + k).value.trim()]).filter(([, v]) => v));
+const payload = () => JSON.stringify({ typ: 'rka-reise', version: 1, reise: data() });
+
+function b64url(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = ''; bytes.forEach((b) => (bin += String.fromCharCode(b)));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+const link = () => new URL('index.html', location.href).href.split('#')[0] + '#reise=' + b64url(payload());
+
+function update() { $('#out').value = Object.keys(data()).length ? link() : ''; }
+document.querySelectorAll('input').forEach((el) => el.addEventListener('input', update));
+
+$('#copyLink').onclick = async () => {
+  update();
+  if (!$('#out').value) { $('#st').textContent = 'Bitte erst die Reisedaten eintragen.'; return; }
+  try { await navigator.clipboard.writeText($('#out').value); $('#st').textContent = 'Link kopiert. Schick ihn per WhatsApp oder Mail an die Athleten.'; }
+  catch { $('#out').select(); $('#st').textContent = 'Bitte den markierten Link von Hand kopieren.'; }
+};
+$('#dl').onclick = () => {
+  if (!Object.keys(data()).length) { $('#st').textContent = 'Bitte erst die Reisedaten eintragen.'; return; }
+  const name = ($('#zweck').value || 'reise').trim().replace(/[^\w.-]+/g, '_').slice(0, 40);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(JSON.parse(payload()), null, 2)], { type: 'application/json' }));
+  a.download = `rka-reise-${name}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  $('#st').textContent = 'Datei heruntergeladen. Athleten laden sie bei „Reise“ ein.';
+};
+
+</script>
+</body>
+</html>

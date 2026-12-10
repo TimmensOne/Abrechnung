@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Reisekostenabrechnung – Bundeskader</title>
+<style>
+:root{
+  --bg:#f4f5f2; --card:#fff; --ink:#1d2421; --mute:#66706b; --line:#dfe3dd;
+  --accent:#1f6b4f; --accent-ink:#fff; --warn:#a15c00; --warn-bg:#fff4e0; --calc:#e6f0f7;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:860px;margin:0 auto;padding:16px 14px 80px}
+header.top{padding:18px 0 8px}
+header.top h1{font-size:1.5rem;margin:0 0 4px;letter-spacing:-.01em}
+header.top p{margin:0;color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
+.card h2{font-size:1.05rem;margin:0 0 4px}
+.card .hint{color:var(--mute);font-size:.9rem;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid .full{grid-column:1/-1}
+@media(max-width:560px){.grid{grid-template-columns:1fr}}
+label{display:block;font-size:.8rem;color:var(--mute);margin-bottom:3px}
+input,select,textarea,button{font:inherit}
+input[type=text],input[type=date],input[type=time],input[type=number],select,textarea{
+  width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+textarea{min-height:130px;resize:vertical}
+.pair{display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
+.btn{display:inline-block;padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn.small{padding:6px 10px;font-size:.85rem}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.drop{border:2px dashed #b9c2bb;border-radius:12px;padding:22px;text-align:center;color:var(--mute);cursor:pointer;background:#fafbf9}
+.drop.over{border-color:var(--accent);background:#eef6f1}
+.drop strong{color:var(--ink)}
+.rows{margin-top:14px;display:flex;flex-direction:column;gap:12px}
+.bcard{border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;grid-template-columns:200px 1fr;gap:12px;align-items:start}
+.bcard.check{border-color:#e4b866}
+@media(max-width:700px){.bcard{grid-template-columns:1fr}.bprev{max-width:260px}}
+.bprev{position:relative}
+.bprev img{width:100%;border:1px solid var(--line);border-radius:6px;display:block;cursor:zoom-in;background:#fff}
+.bprev .noprev{border:1px dashed var(--line);border-radius:6px;padding:28px 8px;text-align:center;color:var(--mute);font-size:.85rem}
+.bprev .bnum{position:absolute;top:6px;left:6px;background:var(--ink);color:#fff;font-size:.72rem;padding:2px 7px;border-radius:10px}
+.rrow{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(130px,1.2fr) minmax(92px,1fr) 66px 80px auto;gap:8px;align-items:end}
+@media(max-width:700px){.rrow{grid-template-columns:1fr 1fr}.rrow .typ{grid-column:1/-1}}
+.rrow .del{background:none;border:0;color:#a33;cursor:pointer;font-size:1.2rem;padding:6px}
+.notes{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.note{border-left:4px solid #b8beb9;background:#f6f7f4;padding:6px 9px;border-radius:0 8px 8px 0;font-size:.85rem;line-height:1.35}
+.note.ok{border-color:var(--accent)}
+.note.betrag{border-color:#f2c200;background:#fffbe6}
+.note.datum{border-color:#5aa0d8;background:#eef6fc}
+.note.warn{border-color:#d98a00;background:var(--warn-bg)}
+.note.edit{border-color:#8a6fd1;background:#f4f0fc}
+.bcard textarea{min-height:0}
+dialog#zoom{border:0;padding:0;background:transparent;max-width:96vw;max-height:96vh}
+dialog#zoom::backdrop{background:rgba(0,0,0,.6)}
+dialog#zoom img{display:block;max-width:96vw;max-height:94vh;background:#fff;border-radius:6px}
+.warnings{margin:12px 0 0;padding:10px 12px;border-radius:8px;background:var(--warn-bg);color:var(--warn);font-size:.9rem}
+.warnings ul{margin:4px 0 0 18px;padding:0}
+.totals{display:flex;justify-content:space-between;margin-top:12px;font-weight:600}
+.status{font-size:.85rem;color:var(--mute);margin-top:8px;min-height:1.2em}
+
+.link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}
+dialog#rep{border:1px solid var(--line);border-radius:12px;padding:16px;width:min(640px,94vw);color:var(--ink)}
+dialog#rep::backdrop{background:rgba(0,0,0,.35)}
+dialog#rep h2{margin:0 0 4px;font-size:1.05rem}
+dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-height:220px}
+
+/* ---- Formular-Vorschau / Druck (Nachbau des DTB-Formulars, 1 u = 1 Pixel des Originals bei 200 dpi) ---- */
+.sheetwrap{overflow-x:auto;padding:4px 0}
+.sheet{--u:.1265mm;width:calc(1295*var(--u) + 20mm);margin:0 auto 14px;background:#fff;color:#000;border:1px solid var(--line);padding:10mm;
+  font:calc(22*var(--u))/1 Arial,Helvetica,"Liberation Sans",sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@media(max-width:760px){.sheet{zoom:.8}}
+@media(max-width:480px){.sheet{zoom:.44}}
+.f{width:calc(1295*var(--u));position:relative}
+.head{position:relative;height:calc(288*var(--u))}
+.head .t{position:absolute;left:0;top:calc(10*var(--u));width:calc(626*var(--u));text-align:center}
+.head .t b{display:block}
+.head .t .ta{font-size:calc(37*var(--u));margin-bottom:calc(8*var(--u))}
+.head .t .tb{font-size:calc(26*var(--u));text-decoration:underline;margin-bottom:calc(4*var(--u))}
+.head .t .tc{font-size:calc(26*var(--u))}
+.head img{position:absolute;left:calc(1073*var(--u));top:calc(18*var(--u));width:calc(204*var(--u))}
+.head .stempel{position:absolute;left:calc(431*var(--u));width:calc(600*var(--u));text-align:center;top:calc(118*var(--u))}
+.g{display:grid;height:calc(29.5*var(--u));align-items:end;position:relative}
+.g.h{height:calc(25*var(--u))}
+.c{padding:0 calc(5*var(--u));white-space:nowrap;overflow:hidden;line-height:calc(27*var(--u));height:calc(29.5*var(--u))}
+.g.h .c{height:calc(25*var(--u));line-height:calc(22*var(--u));font-size:calc(19*var(--u));text-align:center;border-bottom:2px solid #000}
+.g.h .c.nb{border:0}
+.gr{background:#ecf0e0}.or{background:#fde9d9}.bl{background:#dbeef3}
+.d{border-bottom:1px dotted #000}
+.r{text-align:right}.m{text-align:center}.bd{font-weight:bold}.ul{text-decoration:underline}
+.sm{font-size:calc(17*var(--u))}
+.sp{height:calc(30*var(--u))}
+.kopf{border:2px solid #000;box-sizing:border-box;overflow:hidden}
+.kopf .g{height:calc(29.5*var(--u))}
+.body{position:relative}
+.box{position:absolute;left:calc(1069*var(--u));top:0;bottom:0;width:calc(222*var(--u));border:2px solid #000;padding:calc(6*var(--u)) calc(5*var(--u));font-size:calc(19*var(--u));font-weight:bold}
+.tot{position:absolute;left:calc(1071*var(--u));width:calc(123*var(--u));height:calc(29.5*var(--u));bottom:0}
+.tot.c{padding:0 calc(5*var(--u))}
+.eur{position:absolute;left:calc(1199*var(--u));bottom:0;line-height:calc(27*var(--u));font-weight:bold}
+.mbox{height:calc(62*var(--u));padding:calc(3*var(--u)) calc(5*var(--u));width:calc(847*var(--u));overflow:hidden;white-space:pre-wrap;line-height:calc(26*var(--u))}
+.fbox{border:2px solid #000;width:calc(1295*var(--u));margin-top:calc(30*var(--u));padding-bottom:calc(55*var(--u))}
+.fbox .sm{line-height:calc(26*var(--u));padding:0 calc(3*var(--u))}
+.achtung{display:flex;gap:calc(12*var(--u));margin-top:calc(14*var(--u))}
+.achtung span:first-child{background:#dbeef3;padding:calc(4*var(--u)) calc(5*var(--u));width:calc(800*var(--u));white-space:nowrap}
+.page2 .txt{white-space:pre-wrap;font-size:calc(26*var(--u));line-height:calc(36*var(--u));margin-top:calc(20*var(--u))}
+.page2 h3{font-size:calc(34*var(--u));margin:0}
+
+@media print{
+  @page{size:A4;margin:10mm 15mm 8mm}
+  body{background:#fff}
+  .no-print{display:none!important}
+  .wrap{padding:0;max-width:none}
+  .card.preview{border:0;padding:0;margin:0}
+  .sheetwrap{overflow:visible;padding:0}
+  .sheet{border:0;margin:0;padding:0;width:auto;zoom:1}
+  .sheet.page2{break-before:page}
+}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top no-print">
+    <h1>Reisekostenabrechnung</h1>
+    <p>Alles läuft in deinem Browser. Deine Daten und Belege werden nirgendwohin hochgeladen.</p>
+  </header>
+
+  <section class="card no-print">
+    <h2>1 · Stammdaten</h2>
+    <p class="hint">Einmal ausfüllen, wird auf diesem Gerät gespeichert.</p>
+    <div class="grid">
+      <div><label for="p_name">Vor- und Zuname (Nachname, Vorname)</label><input type="text" id="p_name" data-p="name" autocomplete="name"></div>
+      <div><label for="p_funktion">Funktion</label><input type="text" id="p_funktion" data-p="funktion" placeholder="Athlet"></div>
+      <div><label for="p_strasse">Straße, Nummer</label><input type="text" id="p_strasse" data-p="strasse" autocomplete="street-address"></div>
+      <div><label for="p_plzort">PLZ, Wohnort</label><input type="text" id="p_plzort" data-p="plzort" autocomplete="postal-code"></div>
+      <div><label for="p_bank">Bank</label><input type="text" id="p_bank" data-p="bank"></div>
+      <div><label for="p_bic">BIC</label><input type="text" id="p_bic" data-p="bic"></div>
+      <div><label for="p_inhaber">Kontoinhaber</label><input type="text" id="p_inhaber" data-p="inhaber"></div>
+      <div><label for="p_iban">IBAN</label><input type="text" id="p_iban" data-p="iban" inputmode="text" autocomplete="off"></div>
+    </div>
+    <div class="btns">
+      <button class="btn small" id="exportP">Stammdaten sichern (Datei)</button>
+      <button class="btn small" id="importPBtn">Stammdaten laden</button>
+      <input type="file" id="importP" accept="application/json" hidden>
+    </div>
+    <div class="status">Wer Browser oder Handy wechselt, lädt seine gesicherte Datei wieder ein.</div>
+  </section>
+
+  <section class="card no-print">
+    <h2>2 · Reise</h2>
+    <p class="hint">Die Reisedaten bekommst du von deinem Trainer als Link oder Datei. Du kannst sie unten auch von Hand eintragen.</p>
+    <div class="btns" style="margin:0 0 12px">
+      <button class="btn small" id="importTBtn">Reise aus Datei laden</button>
+      <input type="file" id="importT" accept="application/json,.json" hidden>
+    </div>
+    <div class="status" id="tripStatus" style="margin:-6px 0 10px"></div>
+    <div class="grid">
+      <div><label for="t_von">Reise von</label><input type="text" id="t_von" data-t="von"></div>
+      <div><label for="t_nach">nach</label><input type="text" id="t_nach" data-t="nach"></div>
+      <div class="full"><label for="t_zweck">Zweck der Reise (Nummer, Veranstaltung)</label><input type="text" id="t_zweck" data-t="zweck"></div>
+      <div><label>Beginn der Reise</label><div class="pair"><input type="date" data-t="rbD" aria-label="Datum"><input type="time" data-t="rbT" aria-label="Uhrzeit"></div></div>
+      <div><label>Ende der Reise</label><div class="pair"><input type="date" data-t="reD" aria-label="Datum"><input type="time" data-t="reT" aria-label="Uhrzeit"></div></div>
+      <div><label>Beginn des Dienstgeschäftes</label><div class="pair"><input type="date" data-t="dbD" aria-label="Datum"><input type="time" data-t="dbT" aria-label="Uhrzeit"></div></div>
+      <div><label>Ende des Dienstgeschäftes</label><div class="pair"><input type="date" data-t="deD" aria-label="Datum"><input type="time" data-t="deT" aria-label="Uhrzeit"></div></div>
+      <div class="full"><label for="t_mit">Mitreisende / Begründung für PKW oder Taxi (optional)</label><input type="text" id="t_mit" data-t="mit"></div>
+      <div class="full"><label for="t_datum">Datum der Abrechnung (leer = heute)</label><input type="date" id="t_datum" data-t="datum"></div>
+    </div>
+  </section>
+
+  <section class="card no-print">
+    <h2>3 · Belege</h2>
+    <p class="hint">PDFs von Flug, Bahn und Mietwagen werden automatisch gelesen. Bei Fotos und Scans trägst du Betrag und Datum selbst ein (Texterkennung folgt).</p>
+    <div class="drop" id="drop" tabindex="0" role="button">
+      <strong>Belege hier ablegen oder tippen zum Auswählen</strong><br>PDF oder Foto, mehrere gleichzeitig möglich
+    </div>
+    <input type="file" id="files" accept="application/pdf,image/*" multiple hidden>
+    <div class="status" id="parseStatus"></div>
+    <div class="rows" id="rows"></div>
+    <div class="btns"><button class="btn small" id="addRow">+ Beleg von Hand</button></div>
+    <div class="totals"><span>Fahrtkosten insgesamt</span><span id="sumFahrt">0,00 €</span></div>
+  </section>
+
+  <section class="card no-print">
+    <h2>4 · Erläuterung</h2>
+    <p class="hint">Freitext, wird als zweite Seite angehängt. Zum Beispiel warum ein Mietwagen nötig war.</p>
+    <textarea id="erl" data-t="erl" placeholder="Erläuterung zur RKA …"></textarea>
+    <!-- Später: Button "Entwurf mit KI" hier einhängen -->
+  </section>
+
+  <section class="card preview">
+    <div class="no-print">
+      <h2>5 · Vorschau</h2>
+      <div class="warnings" id="warn" hidden></div>
+      <div class="btns"><button class="btn primary" id="print">Als PDF speichern / drucken</button></div>
+      <p class="hint" style="margin-top:8px">Im Druckdialog „Als PDF speichern“ wählen. Die Belege hängst du danach an das PDF an.</p>
+    </div>
+    <div class="sheetwrap"><div id="sheetmount"></div></div>
+  </section>
+</div>
+<dialog id="rep" class="no-print">
+  <h2>Erkennung melden</h2>
+  <p class="hint">Das ist der Text, der gesendet wird. Prüfe ihn und lösche alles, was du nicht teilen willst (zum Beispiel deinen Namen). IBAN und E-Mail-Adressen sind automatisch ausgeblendet.</p>
+  <textarea id="repText" rows="14" spellcheck="false"></textarea>
+  <div class="btns">
+    <button class="btn primary" id="repCopy">Text kopieren</button>
+    <button class="btn" id="repMail" hidden>Mail öffnen</button>
+    <button class="btn" id="repClose">Schließen</button>
+  </div>
+  <div class="status" id="repStatus"></div>
+</dialog>
+<dialog id="zoom" class="no-print"><img alt="Beleg groß"></dialog>
+<script type="module">
+import { REGELN, KONTAKT } from './regeln.js';
+// ---- Erkennungs-Engine: wendet die Regeln aus regeln.js an -------------------
+
+const TYPEN = ['Flug', 'Fernverkehr (Bahn/Bus)', 'Mietauto', 'Taxi / ÖPNV', 'Sonstiges'];
+
+const MON = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+const pad = (n) => String(n).padStart(2, '0');
+const iso = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
+
+function parseDate(s) {
+  if (!s) return '';
+  let m = s.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+  if (m) return iso(+m[3], +m[2], +m[1]);
+  m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return iso(+m[3], +m[2], +m[1]);
+  m = s.match(/(\d{2})([A-Z]{3})(\d{2})/);
+  if (m && MON[m[2]]) return iso(2000 + +m[3], MON[m[2]], +m[1]);
+  return '';
+}
+
+function parseNum(s) {
+  s = String(s).trim().replace(/\s/g, '');
+  s = /,\d{1,2}$/.test(s) ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+// 'auto': allgemeine Suche nach Summenwörtern, die letzte Fundstelle gilt (Endsumme steht meist unten)
+function genericAmount(t) {
+  const re = /(?:Gesamtbetrag|Gesamtsumme|Endbetrag|Zahlbetrag|Zu zahlen|Summe|Total|Brutto|Betrag|Preis)[^\d\n]{0,30}?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+\.\d{2})/gi;
+  let m, last = null;
+  while ((m = re.exec(t))) last = m[1];
+  return last; // Rohtext der Fundstelle, z. B. "54,32"
+}
+
+function genericDate(t) {
+  const m = t.match(/\d{1,2}\.\d{1,2}\.\d{4}/) || t.match(/\d{1,2}\/\d{1,2}\/\d{4}/);
+  return m ? m[0] : null;
+}
+
+function currency(t) {
+  const m = t.match(/\b(CHF|SEK|NOK|DKK|PLN|CZK|HUF|GBP|USD)\b/);
+  return m ? m[1] : 'EUR';
+}
+
+const alle = (res, t) => [].concat(res).every((re) => re.test(t));
+function ersterTreffer(res, t) {
+  for (const re of [].concat(res)) {
+    const m = t.match(re);
+    if (m) return m[1] ?? m[0];
+  }
+  return null;
+}
+
+// Eine Seite klassifizieren. Rückgabe: Beleg-Zeile, {skip:true,...} oder null (Folgeseite/unbekannt)
+function classifyPage(t) {
+  if (!t || t.replace(/\s/g, '').length < 30) return null;
+  for (const r of REGELN) {
+    if (!alle(r.erkennen, t)) continue;
+    if (r.skip) return { skip: true, hinweis: r.name };
+    let rawB = null, rawD = null;
+    if (r.betrag === 'auto') rawB = genericAmount(t);
+    else if (r.betrag) rawB = ersterTreffer(r.betrag, t);
+    if (r.datum === 'auto') rawD = genericDate(t);
+    else if (r.datum) rawD = ersterTreffer(r.datum, t);
+    const betrag = rawB ? parseNum(rawB) : null;
+    const datum = rawD ? parseDate(rawD) : '';
+    const hinweis = typeof r.hinweis === 'function' ? r.hinweis(t) : r.hinweis || r.name;
+    return {
+      typ: r.typ, betrag, datum, hinweis, regel: r.name,
+      fund: { betrag: rawB, datum: rawD },          // Rohtext der Fundstellen (für Markierung und Kommentar)
+      sicher: !r.unsicher && betrag != null,
+      waehrung: r.waehrung === 'auto' ? currency(t) : 'EUR',
+    };
+  }
+  return null;
+}
+
+// Ganzes Dokument: alle Seiten prüfen. Nicht erkannte Dokumente ergeben eine leere Zeile zum Ausfüllen.
+function classifyDocument(pageTexts, fileName) {
+  const out = [];
+  pageTexts.forEach((t, i) => {
+    const r = classifyPage(t);
+    if (r && !r.skip) out.push({ ...r, seite: i, quelle: `${fileName}${pageTexts.length > 1 ? ` (S. ${i + 1})` : ''}` });
+  });
+  if (!out.length) {
+    if (pageTexts.some((t) => classifyPage(t)?.skip)) return [];
+    out.push({ typ: 'Sonstiges', betrag: null, datum: '', waehrung: 'EUR', sicher: false, quelle: fileName, seite: 0, regel: null,
+      hinweis: 'Nicht erkannt (Scan/Foto?) – bitte von Hand eintragen' });
+  }
+  return out;
+}
+
+// ---- App ------------------------------------------------------------------
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438';
+const PKEY = 'rka.profile.v1', TKEY = 'rka.trip.v1';
+const TAGEGELD = 14; // An- und Abreisetag je 14 €, volle Tage dazwischen gibt es nicht
+const MAXROWS = 10;
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const money = (n) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
+const fmtDate = (i) => (i && /^\d{4}-\d{2}-\d{2}$/.test(i) ? i.split('-').reverse().join('.') : '');
+const fmtDateShort = (i) => (i ? fmtDate(i).replace(/\.(\d{2})(\d{2})$/, '.$2') : '');
+const fmtIban = (s) => String(s || '').replace(/\s+/g, '').replace(/(.{4})/g, '$1 ').trim();
+const today = () => new Date().toISOString().slice(0, 10);
+
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* Speicher gesperrt: App läuft trotzdem */ } },
+};
+
+const state = { p: store.get(PKEY) || {}, t: (store.get(TKEY) || {}).t || {}, rows: (store.get(TKEY) || {}).rows || [] };
+const save = () => { store.set(PKEY, state.p); store.set(TKEY, { t: state.t, rows: state.rows }); };
+const amount = (r) => Math.round((Number(r.betrag) || 0) * (Number(r.kurs) || 1) * 100) / 100;
+const fahrtSumme = () => state.rows.reduce((s, r) => s + amount(r), 0);
+
+// ---- Felder binden
+document.querySelectorAll('[data-p]').forEach((el) => {
+  el.value = state.p[el.dataset.p] || '';
+  el.addEventListener('input', () => { state.p[el.dataset.p] = el.value; save(); renderSheet(); });
+});
+document.querySelectorAll('[data-t]').forEach((el) => {
+  el.value = state.t[el.dataset.t] || '';
+  el.addEventListener('input', () => { state.t[el.dataset.t] = el.value; save(); renderSheet(); });
+});
+
+$('#exportP').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(state.p, null, 2)], { type: 'application/json' }));
+  a.download = 'rka-stammdaten.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+$('#importPBtn').onclick = () => $('#importP').click();
+$('#importP').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    const allowed = ['name', 'funktion', 'strasse', 'plzort', 'bank', 'bic', 'inhaber', 'iban'];
+    allowed.forEach((k) => { if (typeof data[k] === 'string') state.p[k] = data[k]; });
+    document.querySelectorAll('[data-p]').forEach((el) => { el.value = state.p[el.dataset.p] || ''; });
+    save(); renderSheet();
+  } catch { alert('Die Datei konnte nicht gelesen werden.'); }
+  e.target.value = '';
+};
+
+// ---- Belege: Karten mit Vorschau und Kommentaren am Rand (nur Bildschirm, kommt nie ins PDF)
+const THKEY = 'rka.thumbs.v1';
+const thumbs = store.get(THKEY) || {}; // Beleg-ID -> kleines Vorschaubild, bleibt auf diesem Gerät
+const saveThumbs = () => store.set(THKEY, thumbs);
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const pageCache = {}; // Dateischlüssel -> Seitentexte (nur im Speicher, wird nie gespeichert)
+state.rows.forEach((r) => { r.id ||= uid(); });
+
+const note = (kind, html) => `<div class="note ${kind}">${html}</div>`;
+function notesHtml(r) {
+  const o = r.orig || {}, n = [];
+  if (r.art === 'hand') n.push(note('info', 'Von Hand angelegt.'));
+  if (r.art === 'foto') n.push(r.sicher === false
+    ? note('warn', '<b>Foto:</b> Texterkennung folgt. Bitte Verkehrsmittel, Betrag und Datum von Hand eintragen.')
+    : note('info', 'Foto: Werte von Hand eingetragen.'));
+  if (r.art === 'pdf-fehler') n.push(note('warn', 'Das PDF konnte nicht gelesen werden (offline?). Bitte von Hand eintragen.'));
+  if (r.art === 'pdf' && !r.regel) n.push(note('warn', '<b>Nicht erkannt.</b> Bitte von Hand eintragen und den Beleg melden, damit die Erkennung besser wird.'));
+  if (r.regel) {
+    n.push(note('ok', `Erkannt mit Regel „${esc(r.regel)}“`));
+    if (o.typ && o.typ !== r.typ) n.push(note('edit', `Verkehrsmittel von Hand geändert (vorher: ${esc(o.typ)})`));
+    if (r.fund?.betrag) {
+      const geaendert = Number(r.betrag) !== Number(o.betrag);
+      n.push(note('betrag', `<b>Betrag ${money(o.betrag)} €</b> gefunden als „${esc(r.fund.betrag)}“${geaendert ? `<br>✎ von Hand geändert auf <b>${money(r.betrag)}</b>` : ''}`));
+    } else n.push(note('warn', 'Kein Betrag gefunden.'));
+    if (r.fund?.datum) {
+      const geaendert = (r.datum || '') !== (o.datum || '');
+      n.push(note('datum', `<b>Datum ${esc(fmtDate(o.datum))}</b> gefunden als „${esc(r.fund.datum)}“${geaendert ? `<br>✎ von Hand geändert auf <b>${esc(fmtDate(r.datum))}</b>` : ''}`));
+    } else n.push(note('warn', 'Kein Datum gefunden.'));
+    if (thumbs[r.id]) n.push(note('info', 'Markierung im Beleg: gelb = Betrag, blau = Datum'));
+    if (r.sicher === false) n.push(note('warn', '<b>Bitte prüfen:</b> Anbieter nicht genau bekannt, Betrag und Datum stammen aus der allgemeinen Suche.'));
+  }
+  if (r.quelle) n.push(note('info', `Datei: ${esc(r.quelle)}`));
+  if (pageCache[r.file]) n.push(note('info', `Falsch erkannt? <button class="link" data-report>Melden</button>`));
+  return n.join('');
+}
+
+function cardHtml(r, i) {
+  const th = thumbs[r.id];
+  return `
+  <div class="bcard ${r.sicher === false ? 'check' : ''}" data-i="${i}">
+    <div class="bprev">${th ? `<img src="${th}" alt="Vorschau Beleg ${i + 1}" data-zoom>` : '<div class="noprev">Keine Vorschau</div>'}<div class="bnum">Beleg ${i + 1}</div></div>
+    <div class="bmain">
+      <div class="rrow">
+        <div class="typ"><label>Verkehrsmittel</label>
+          <select data-f="typ">${TYPEN.map((t) => `<option ${t === r.typ ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+        <div><label>Beleg-Datum</label><input type="date" data-f="datum" value="${esc(r.datum)}"></div>
+        <div><label>Betrag</label><input type="number" step="0.01" inputmode="decimal" data-f="betrag" value="${r.betrag ?? ''}"></div>
+        <div><label>Währung</label><input type="text" data-f="waehrung" maxlength="3" value="${esc(r.waehrung || 'EUR')}"></div>
+        <div><label>Kurs</label><input type="number" step="0.0001" inputmode="decimal" data-f="kurs" value="${r.kurs ?? 1}"></div>
+        <button class="del" data-del aria-label="Beleg löschen" title="Löschen">×</button>
+      </div>
+      <div class="notes">${notesHtml(r)}</div>
+      <label>Eigener Kommentar (nur hier sichtbar, kommt nicht ins PDF)</label>
+      <textarea data-f="kommentar" rows="2" placeholder="z. B. Tanken Mietwagen Vilnius">${esc(r.kommentar || '')}</textarea>
+    </div>
+  </div>`;
+}
+function renderRows() {
+  $('#rows').innerHTML = state.rows.map(cardHtml).join('');
+  updateTotals();
+}
+$('#rows').addEventListener('input', (e) => {
+  const card = e.target.closest('.bcard'), f = e.target.dataset.f;
+  if (!card || !f) return;
+  const r = state.rows[+card.dataset.i];
+  if (f === 'kommentar') { r.kommentar = e.target.value; save(); return; }
+  r[f] = f === 'betrag' || f === 'kurs' ? (e.target.value === '' ? null : Number(e.target.value)) : f === 'waehrung' ? e.target.value.toUpperCase() : e.target.value;
+  r.sicher = true; card.classList.remove('check');
+  card.querySelector('.notes').innerHTML = notesHtml(r);
+  save(); updateTotals(); renderSheet();
+});
+$('#rows').addEventListener('click', (e) => {
+  const card = e.target.closest('.bcard');
+  if (!card) return;
+  const r = state.rows[+card.dataset.i];
+  if (e.target.matches('[data-report]')) return openReport(r);
+  if (e.target.matches('[data-zoom]')) { $('#zoom img').src = thumbs[r.id]; return $('#zoom').showModal(); }
+  if (!e.target.matches('[data-del]')) return;
+  delete thumbs[r.id]; saveThumbs();
+  state.rows.splice(+card.dataset.i, 1);
+  save(); renderRows(); renderSheet();
+});
+$('#zoom').addEventListener('click', () => $('#zoom').close());
+$('#addRow').onclick = () => {
+  state.rows.push({ id: uid(), art: 'hand', typ: 'Mietauto', datum: '', betrag: null, waehrung: 'EUR', kurs: 1, hinweis: 'Von Hand', sicher: true });
+  save(); renderRows(); renderSheet();
+};
+function updateTotals() { $('#sumFahrt').textContent = money(fahrtSumme()) + ' €'; }
+
+let pdfjsPromise;
+function loadPdfjs() {
+  pdfjsPromise ||= import(`${PDFJS}/build/pdf.min.mjs`).then((m) => { m.GlobalWorkerOptions.workerSrc = `${PDFJS}/build/pdf.worker.min.mjs`; return m; });
+  return pdfjsPromise;
+}
+async function pdfLoad(file) {
+  const pdfjs = await loadPdfjs();
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const texts = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const c = await (await doc.getPage(i)).getTextContent();
+    texts.push(c.items.map((it) => it.str + (it.hasEOL ? '\n' : ' ')).join(''));
+  }
+  return { doc, texts };
+}
+
+// Beleg-Seite als kleines Bild; gefundene Stellen werden markiert (gelb = Betrag, blau = Datum)
+async function renderPdfPreview(doc, idx, fund) {
+  const page = await doc.getPage(idx + 1);
+  const vp = page.getViewport({ scale: 700 / page.getViewport({ scale: 1 }).width });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(vp.width); canvas.height = Math.ceil(vp.height);
+  const ctx = canvas.getContext('2d');
+  await page.render({ canvasContext: ctx, canvas, viewport: vp }).promise;
+  try {
+    const tc = await page.getTextContent();
+    ctx.globalCompositeOperation = 'multiply'; // Text bleibt unter der Markierung lesbar
+    for (const [raw, color] of [[fund?.betrag, 'rgba(255,214,0,.6)'], [fund?.datum, 'rgba(90,160,216,.5)']]) {
+      if (!raw) continue;
+      ctx.fillStyle = color;
+      for (const it of tc.items) {
+        if (!it.str || !it.str.includes(raw.trim())) continue;
+        const h = it.height || Math.abs(it.transform[3]) || 10;
+        const tf = vp.transform; // PDF-Koordinaten -> Bildpunkte (unabhängig von der pdf.js-Version)
+        const pt = (x, y) => [tf[0] * x + tf[2] * y + tf[4], tf[1] * x + tf[3] * y + tf[5]];
+        const [x1, y1] = pt(it.transform[4], it.transform[5] - h * 0.2);
+        const [x2, y2] = pt(it.transform[4] + it.width, it.transform[5] + h * 0.9);
+        ctx.fillRect(Math.min(x1, x2) - 2, Math.min(y1, y2) - 1, Math.abs(x2 - x1) + 4, Math.abs(y2 - y1) + 2);
+      }
+    }
+  } catch (err) { console.warn('Markierung nicht möglich', err); }
+  return canvas.toDataURL('image/jpeg', 0.72);
+}
+
+async function imageThumb(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const s = Math.min(1, 700 / img.naturalWidth), c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.72);
+  } catch { return null; } finally { URL.revokeObjectURL(url); }
+}
+
+const manualRow = (file, art, hinweis) => ({ art, typ: 'Mietauto', datum: '', betrag: null, waehrung: 'EUR', kurs: 1, sicher: false, quelle: file.name, hinweis, regel: null });
+
+async function addFiles(files) {
+  const st = $('#parseStatus');
+  for (const file of files) {
+    const key = file.name + file.size;
+    if (state.rows.some((r) => r.file === key)) { st.textContent = `„${file.name}“ ist schon dabei.`; continue; }
+    st.textContent = `Lese ${file.name} …`;
+    let rows, doc = null;
+    try {
+      if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+        const res = await pdfLoad(file);
+        doc = res.doc; pageCache[key] = res.texts;
+        rows = classifyDocument(res.texts, file.name).map((r) => ({ ...r, art: 'pdf' }));
+      } else rows = [manualRow(file, 'foto', 'Foto')];
+    } catch (err) {
+      console.error(err);
+      rows = [manualRow(file, 'pdf-fehler', 'PDF nicht lesbar')];
+    }
+    for (const r of rows) {
+      r.id = uid(); r.file = key; r.kurs ??= 1;
+      r.orig = { typ: r.typ, betrag: r.betrag, datum: r.datum };
+      try {
+        const th = doc ? await renderPdfPreview(doc, r.seite ?? 0, r.fund) : await imageThumb(file);
+        if (th) thumbs[r.id] = th;
+      } catch (err) { console.warn('Keine Vorschau', err); }
+      state.rows.push(r);
+    }
+  }
+  st.textContent = '';
+  saveThumbs(); save(); renderRows(); renderSheet();
+}
+
+// ---- Erkennung melden: Text zum Prüfen, Kopieren, per Mail ------------------
+const maskText = (s) => s
+  .replace(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,4})?\b/g, '[IBAN]')
+  .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[E-Mail]');
+function openReport(r) {
+  const pages = pageCache[r.file] || [];
+  const parts = [
+    'Beleg-Erkennung melden',
+    `Erkannt als: ${r.typ}, Betrag ${r.betrag ?? '–'} ${r.waehrung || 'EUR'}, Datum ${r.datum || '–'} (${r.hinweis || ''})`,
+    `Richtig wäre (vom Nutzer eingetragen): Typ ${r.typ}, Betrag ${r.betrag ?? '___'}, Datum ${r.datum || '___'}`,
+    '',
+    ...pages.map((t, i) => `--- Text Seite ${i + 1} ---\n${maskText(t).trim()}`),
+  ];
+  $('#repText').value = parts.join('\n').slice(0, 12000);
+  $('#repStatus').textContent = '';
+  $('#repMail').hidden = !KONTAKT.mail;
+  $('#rep').showModal();
+}
+$('#repClose').onclick = () => $('#rep').close();
+$('#repCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('#repText').value); $('#repStatus').textContent = 'Kopiert. Jetzt an den Ansprechpartner schicken.'; }
+  catch { $('#repText').select(); $('#repStatus').textContent = 'Bitte den markierten Text von Hand kopieren.'; }
+};
+$('#repMail').onclick = async () => {
+  await $('#repCopy').onclick();
+  location.href = `mailto:${KONTAKT.mail}?subject=${encodeURIComponent('RKA: Beleg nicht erkannt')}&body=${encodeURIComponent('Bitte hier den kopierten Text einfügen (Strg+V / Einfügen).')}`;
+};
+
+const fileInput = $('#files'), drop = $('#drop');
+drop.onclick = () => fileInput.click();
+drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } };
+fileInput.onchange = () => { addFiles([...fileInput.files]); fileInput.value = ''; };
+['dragover', 'dragenter'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', (e) => addFiles([...e.dataTransfer.files]));
+
+// ---- Vorschau (Nachbau des Formulars)
+function warnings() {
+  const w = [], p = state.p, t = state.t;
+  if (!p.name) w.push('Name fehlt');
+  if (!p.strasse || !p.plzort) w.push('Anschrift unvollständig');
+  if (!p.iban) w.push('IBAN fehlt');
+  if (!t.von || !t.nach) w.push('Reisestrecke (von/nach) fehlt');
+  if (!t.zweck) w.push('Zweck der Reise fehlt');
+  if (!t.rbD || !t.reD) w.push('Beginn oder Ende der Reise fehlt');
+  if (!state.rows.length) w.push('Noch keine Belege');
+  state.rows.forEach((r, i) => {
+    if (r.betrag == null) w.push(`Beleg ${i + 1}: Betrag fehlt`);
+    if ((r.waehrung || 'EUR') !== 'EUR' && !(Number(r.kurs) > 0 && Number(r.kurs) !== 1)) w.push(`Beleg ${i + 1}: Wechselkurs für ${r.waehrung} prüfen`);
+    if (!r.datum) w.push(`Beleg ${i + 1}: Datum fehlt`);
+  });
+  if (state.rows.length > MAXROWS) w.push(`Das Formular hat ${MAXROWS} Zeilen, du hast ${state.rows.length} Belege`);
+  return w;
+}
+
+const LOGO = 'data:image/png;base64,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';
+const U = (n) => `calc(${n}*var(--u))`;
+const en = (n) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0); // wie im Original: 1,272.13
+const fmtShort = (i) => (/^\d{4}-\d{2}-\d{2}$/.test(i || '') ? i.slice(8) + '/' + i.slice(5, 7) + '/' + i.slice(2, 4) : '');
+const G = (cols, cells, cls = '') => `<div class="g ${cls}" style="grid-template-columns:${cols.map(U).join(' ')};width:${U(cols.reduce((a, b) => a + b, 0))}">${cells.join('')}</div>`;
+const C = (txt = '', cls = '') => `<div class="c ${cls}">${txt}</div>`;
+const TOT = (v, bold = true) => `<div class="tot c bl r ${bold ? 'bd' : ''}">${v}</div><span class="eur">EUR</span>`;
+
+function renderSheet() {
+  const p = state.p, t = state.t, rows = state.rows;
+  const year = (t.rbD || t.dbD || today()).slice(0, 4);
+  const abr = fmtDate(t.datum || today());
+  const fahrt = fahrtSumme(), tage = TAGEGELD * 2, gesamt = fahrt + tage;
+  const COLS_A = [236, 100, 137, 155, 100, 119, 30, 162];
+  const n = Math.max(MAXROWS, rows.length);
+
+  // Kopf
+  const dtRow = (lbl, d, tm, dd, dtm) => G([236, 70, 120, 63, 78, 241, 140, 85, 40, 125, 97], [
+    C(lbl), C('Datum'), C(esc(fmtDate(d)), 'gr'), C('Uhrzeit'), C(esc(tm || ''), 'gr m'),
+    C('des Dienstgeschäftes:'), C('Datum:'), C(esc(fmtShort(dd)), 'bd r'), C(''), C('Uhrzeit'), C(esc(dtm || ''), 'bd')]);
+  const kopf = `<div class="kopf">
+    ${G([236, 392, 217, 450], [C('Vor- und Zuname:'), C(`<b>${esc(p.name)}</b>`, 'gr d'), C('Funktion:'), C(esc(p.funktion), 'or d')])}
+    ${G([236, 392, 217, 450], [C('Straße, Nummer:'), C(esc(p.strasse), 'gr d'), C('PLZ, Wohnort:'), C(esc(p.plzort), 'gr d')])}
+    ${G([236, 392, 217, 450], [C('Reise von:'), C(esc(t.von), 'gr d'), C('nach:'), C(`<b>${esc(t.nach)}</b>`, 'gr d')])}
+    ${G([236, 1059], [C('Zweck der Reise:'), C(esc(t.zweck), 'd')])}
+    ${dtRow('Beginn der Reise:', t.rbD, t.rbT, t.dbD, t.dbT)}
+    ${dtRow('Ende der Reise:', t.reD, t.reT, t.deD, t.deT)}
+  </div>`;
+
+  // A. Fahrtkosten
+  let aRows = '';
+  for (let i = 0; i < n; i++) {
+    const r = rows[i];
+    aRows += G(COLS_A, [
+      C(r ? esc(r.typ) : '', 'or d'), C(i + 1, 'm d'), C(r ? esc(fmtDate(r.datum)) : '', 'd'),
+      C(r && r.betrag != null ? en(r.betrag) : '', 'gr d r'), C(r ? esc((r.waehrung || 'EUR') === 'EUR' ? 'Euro' : r.waehrung) : '', 'gr d'),
+      C(r ? (Number(r.kurs) || 1).toFixed(4) : '', 'gr d r'), C(''), C(en(r ? amount(r) : 0), 'bl d r'),
+    ]);
+  }
+  const hdr = (first) => G(COLS_A, [C(first, ''), C('Beleg #'), C('Beleg-Datum'), C('Betrag'), C('Währung'), C('Wechselkurs'), C('', 'nb'), C('', 'nb')], 'h');
+
+  const mitA = `<div class="g">${C('Mitreisende (für die hier Ausgaben enthalten sind); namentlich aufführen; Begründung für PKW oder Taxi:')}</div>
+    <div class="mbox gr d">${esc(t.mit || '')}</div>`;
+
+  // B (leer, aber im Formular vorhanden)
+  const bBlock = `<div class="g">${C('B. Übernachtungskosten', 'bd ul')}</div>
+    ${hdr('Bezeichnung')}
+    ${G(COLS_A, [C('', 'or d'), C('A', 'm d'), C('', 'd'), C('', 'gr d r'), C('Euro', 'gr d'), C('1.0000', 'gr d r'), C(''), C('0.00', 'bl d r')])}
+    ${G(COLS_A, [C('', 'or d'), C('B', 'm d'), C('', 'd'), C('', 'gr d r'), C('', 'gr d'), C('', 'gr d r'), C(''), C('0.00', 'bl d r')])}
+    <div class="sp"></div>
+    <div class="g">${C('Mitreisende (für die hier Ausgaben enthalten sind); namentlich aufführen:')}</div>
+    <div class="mbox gr d"></div>
+    <div class="sp"></div>
+    ${G([1039], [C('Übernachtungsgeld insgesamt', 'bd') + TOT('0.00')])}`;
+
+  // C Tagegeld
+  const COLS_C = [236, 100, 67, 72, 75, 78, 93, 126, 30, 162];
+  const tg = (lbl) => G(COLS_C, [C(lbl, 'or m sm d'), C(en(TAGEGELD) + '€', 'r'), C(''), C('1', 'gr r d'), C('Tag ='), C(en(TAGEGELD), 'bl r d'), C(''), C('', 'gr d'), C('=', 'm'), C(en(TAGEGELD), 'bl r d')]);
+
+  const body = `<div class="body">
+    <div class="box">Auszahlungsbetrag</div>
+    ${G([1039], [C('A. Fahrtkosten', 'bd ul') + `<span style="position:absolute;right:${U(5)};bottom:0;line-height:${U(27)}" class="bd">EUR</span>`])}
+    ${hdr('Verkehrsmittel')}
+    ${aRows}
+    <div class="sp" style="height:${U(29)}"></div>
+    ${G([236, 100, 67, 72, 175, 197, 30, 162], [C('Eigener PKW - km'), C('0', 'gr r d'), C('á', 'r'), C('0.25€', 'or d'), C('Amtl.KFZ-Kennz.'), C('', 'gr d'), C(''), C('0.00€', 'bl r d')])}
+    ${G([1039], [C('Fahrtkosten insgesamt', 'bd') + TOT(en(fahrt))])}
+    <div class="sp"></div>
+    ${mitA}
+    <div class="sp"></div>
+    ${bBlock}
+    <div class="sp"></div>
+    <div class="g">${C('C. Verpflegungspauschale/Tagegeld', 'bd ul')}</div>
+    ${tg('Anreisetag')}
+    ${tg('Abreisetag')}
+    <div class="sp"></div>
+    ${G([1039], [C('Verpflegungsgeld insgesamt', 'bd') + TOT(en(tage))])}
+    <div class="sp"></div>
+    <div class="g">${C('D. Sonstige REISE-Kosten mit Belegen und ggf. Begründung', 'bd ul')}</div>
+    ${G([847, 30, 162], [C('', 'gr d'), C(''), C('0.00', 'gr d r')])}
+    ${G([847, 30, 162], [C('', 'gr d'), C(''), C('0.00', 'gr d r') + TOT('0.00', true)])}
+    <div class="sp" style="height:${U(29)}"></div>
+    ${G([1021], [C('Gesamtsumme', 'bd r') + TOT(`<u>${en(gesamt)}</u>`)])}
+    <div class="sp" style="height:${U(40)}"></div>
+  </div>`;
+
+  const fbox = `<div class="fbox">
+    <div class="sm" style="padding-top:${U(8)}">Die vorstehenden Angaben sind richtig und vollständig. Die eingesetzten Auslagen sind mir tatsächlich entstanden.</div>
+    <div class="sm">Der Erstattungsbetrag soll auf mein Konto bei folgender Bank ausbezahlt werden:</div>
+    ${G([236, 315, 110, 520, 114], [C('Bank :', 'sm'), C(esc(p.bank), 'gr d' + ((p.bank || '').length > 30 ? ' sm' : '')), C('BIC:', 'sm'), C(esc(p.bic), 'gr d'), C('')])}
+    ${G([236, 315, 110, 520, 114], [C('Inhaber:', 'sm'), C(esc(p.inhaber || p.name), 'gr d'), C('IBAN:', 'sm'), C(esc(fmtIban(p.iban)), 'gr d'), C('')])}
+    <div class="g" style="height:${U(92)};grid-template-columns:${[236, 315, 110, 520, 114].map(U).join(' ')}">
+      <div class="c sm" style="height:${U(29)};align-self:end">Datum:</div>
+      <div class="c gr d m" style="height:${U(92)};line-height:${U(92)};font-size:${U(28)}">${esc(abr)}</div>
+      <div class="c sm" style="height:${U(29)};align-self:end">Unterschrift:</div>
+      <div class="c gr d" style="height:${U(92)}"></div><div></div>
+    </div>
+  </div>
+  <div class="achtung"><span>Achtung: Blaue Felder bitte nicht ausfüllen! Werden automatisch berechnet!</span><span>01/01/${esc(year)}</span></div>`;
+
+  const erl = (t.erl || '').trim();
+  $('#sheetmount').innerHTML = `
+  <div class="sheet"><div class="f">
+    <div class="head">
+      <div class="t"><b class="ta">Deutscher Turner-Bund e.V.</b><b class="tb">Reisekostenabrechnung ${esc(year)}</b><b class="tc">Orientierungslauf Bundeskader</b></div>
+      <img src="${LOGO}" alt="DTB – Deutscher Turner-Bund">
+      <div class="stempel">Platz für den Stempel</div>
+    </div>
+    ${kopf}
+    <div class="sp" style="height:${U(28)}"></div>
+    ${body}
+    ${fbox}
+  </div></div>
+  ${erl ? `<div class="sheet page2"><div class="f"><h3>Erläuterung zur RKA</h3><div class="txt">${esc(erl)}</div><div class="txt" style="margin-top:${U(40)}">${esc(abr)}</div></div></div>` : ''}`;
+
+  const w = warnings(), box = $('#warn');
+  box.hidden = !w.length;
+  box.innerHTML = w.length ? `Noch offen:<ul>${w.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+}
+$('#print').onclick = () => window.print();
+
+
+// ---- Reisedaten importieren (Datei oder Link vom Trainer) ---------------------
+const TRIP_KEYS = ['von', 'nach', 'zweck', 'rbD', 'rbT', 'reD', 'reT', 'dbD', 'dbT', 'deD', 'deT'];
+function cleanTrip(o) {
+  const out = {};
+  if (!o || typeof o !== 'object') return out;
+  for (const k of TRIP_KEYS) {
+    let v = o[k];
+    if (typeof v !== 'string') continue;
+    v = v.trim().slice(0, 200);
+    if (/^..D$/.test(k) && v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) continue; // Datum
+    if (/^..T$/.test(k) && v && !/^\d{2}:\d{2}$/.test(v)) continue;       // Uhrzeit
+    out[k] = v;
+  }
+  return out;
+}
+function applyTrip(raw) {
+  const trip = cleanTrip(raw);
+  if (!Object.keys(trip).length) { alert('In dieser Datei bzw. diesem Link stehen keine Reisedaten.'); return false; }
+  if (state.rows.length && confirm(`Es sind noch ${state.rows.length} Beleg(e) der bisherigen Reise vorhanden.\nOK = Belege entfernen, Abbrechen = behalten`)) {
+    state.rows = []; state.t.erl = ''; state.t.mit = '';
+    Object.keys(thumbs).forEach((k) => delete thumbs[k]); saveThumbs();
+  }
+  TRIP_KEYS.forEach((k) => { state.t[k] = trip[k] || ''; });
+  document.querySelectorAll('[data-t]').forEach((el) => { el.value = state.t[el.dataset.t] || ''; });
+  save(); renderRows(); renderSheet();
+  $('#tripStatus').textContent = `Reise geladen: ${trip.von || '?'} → ${trip.nach || '?'}`;
+  return true;
+}
+$('#importTBtn').onclick = () => $('#importT').click();
+$('#importT').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try { const d = JSON.parse(await f.text()); applyTrip(d.reise || d); }
+  catch { alert('Die Datei konnte nicht gelesen werden.'); }
+  e.target.value = '';
+};
+function readTripLink() {
+  const m = location.hash.match(/^#reise=(.*)$/);
+  if (!m) return;
+  try {
+    const bin = atob(m[1].replace(/-/g, '+').replace(/_/g, '/'));
+    const d = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+    applyTrip(d.reise || d);
+  } catch { alert('Der Reise-Link ist ungültig oder unvollständig.'); }
+  history.replaceState(null, '', location.pathname + location.search);
+}
+
+renderRows();
+renderSheet();
+readTripLink();
+window.addEventListener('hashchange', readTripLink); // Link antippen, während die Seite schon offen ist
+
+</script>
+</body>
+</html>
