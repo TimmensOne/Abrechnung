@@ -210,14 +210,18 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
     <div class="no-print">
       <h2>5 · Vorschau</h2>
       <div class="warnings" id="warn" hidden></div>
-      <div class="btns"><button class="btn primary" id="dlPdf">Fertiges PDF herunterladen (mit Belegen)</button><button class="btn" id="print">Nur Formular drucken</button></div>
-      <p class="hint" style="margin-top:8px" id="dlStatus">Formular, Erläuterung und alle Belege in einer Datei. Das PDF entsteht in deinem Browser, nichts wird hochgeladen.</p>
+      <p class="hint">Prüfe alles in Ruhe: Formular, Belege und Erläuterung. Den Download-Button findest du ganz unten.</p>
     </div>
     <div class="sheetwrap"><div id="sheetmount"></div><div id="rcptmount" class="no-print"></div><div id="erlmount"></div></div>
+    <div class="no-print dlbox">
+      <div class="btns"><button class="btn primary" id="dlPdf">Fertiges PDF herunterladen (mit Belegen)</button></div>
+      <p class="hint" style="margin-top:8px" id="dlStatus">Formular, Belege und Erläuterung in einer Datei. Das PDF entsteht in deinem Browser, nichts wird hochgeladen.</p>
+    </div>
   </section>
 </div>
 <dialog id="rep" class="no-print">
   <h2>Erkennung melden</h2>
+  <p class="hint" id="repIntro" hidden></p>
   <p class="hint">Das ist der Text, der gesendet wird. Prüfe ihn und lösche alles, was du nicht teilen willst (zum Beispiel deinen Namen). IBAN und E-Mail-Adressen sind automatisch ausgeblendet.</p>
   <textarea id="repText" rows="14" spellcheck="false"></textarea>
   <div class="btns">
@@ -449,7 +453,7 @@ function notesHtml(r) {
   }
   if (isPartial(r)) {
     n.push(note('edit', `<b>Anteilig:</b> ${r.tn} von ${r.td} → ${money(share(r))} € von ${money(r.betrag)} ${esc(r.waehrung || 'EUR')} werden abgerechnet.`));
-    if (!komOnly(r)) n.push(note('warn', 'Bitte unten kurz begründen, warum nur ein Teil abgerechnet wird. Der Kommentar kommt in die Erläuterung.'));
+    if (!komOnly(r)) n.push(note('warn', 'Das Kommentarfeld ist leer. Bitte kurz begründen, warum nur ein Teil abgerechnet wird.'));
   } else if (Number(r.tn) > 0 && Number(r.td) > 0) n.push(note('warn', 'Anteil ungültig: der Teil muss kleiner sein als das Ganze. Es wird der volle Betrag abgerechnet.'));
   if (r.quelle) n.push(note('info', `Datei: ${esc(r.quelle)}`));
   n.push(note('info', `Falsch erkannt? <button class="link" data-report>Melden</button>`));
@@ -634,24 +638,34 @@ async function addFiles(files) {
 const maskText = (s) => s
   .replace(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,4})?\b/g, '[IBAN]')
   .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[E-Mail]');
-async function openReport(r) {
-  if (!pageCache[r.file] && r.art === 'pdf') { // nach dem Neuladen: Text aus dem gespeicherten Original neu lesen
+const changedByUser = (r) => { const o = r.orig; return !!o && (o.typ !== r.typ || Number(o.betrag) !== Number(r.betrag) || (o.datum || '') !== (r.datum || '')); };
+// Belege, bei denen die Erkennung unsicher war, fehlte oder von Hand korrigiert wurde
+const reportable = () => state.rows.map((r, i) => ({ r, i })).filter(({ r }) => r.art === 'pdf' && (!r.regel || r.sicher === false || changedByUser(r)));
+async function pageText(r) {
+  if (!pageCache[r.file]) { // nach dem Neuladen: Text aus dem gespeicherten Original neu lesen
     try { const rec = await fget(r.file); if (rec) pageCache[r.file] = (await pdfLoad(new File([rec.blob], rec.name, { type: rec.type }))).texts; } catch (e) { console.warn(e); }
   }
-  const pages = pageCache[r.file] || [];
-  const parts = [
-    'Beleg-Erkennung melden',
-    `Erkannt als: ${r.typ}, Betrag ${r.betrag ?? '–'} ${r.waehrung || 'EUR'}, Datum ${r.datum || '–'} (${r.hinweis || ''})`,
-    `Richtig wäre (vom Nutzer eingetragen): Typ ${r.typ}, Betrag ${r.betrag ?? '___'}, Datum ${r.datum || '___'}`,
-    '',
-    ...(pages.length ? [] : [r.art === 'pdf' ? '(Beleg-Text nicht verfügbar – Original fehlt, bitte neu hinzufügen)' : '(Foto – kein Text vorhanden, bitte Foto separat anhängen)']),
-    ...pages.map((t, i) => `--- Text Seite ${i + 1} ---\n${maskText(t).trim()}`),
-  ];
-  $('#repText').value = parts.join('\n').slice(0, 12000);
+  const t = (pageCache[r.file] || [])[r.seite ?? 0];
+  return t == null ? null : maskText(t).trim().slice(0, 3500);
+}
+async function openReportFor(entries, intro) {
+  const o = (r) => r.orig || r;
+  const parts = ['RKA: Erkennung melden', `${entries.length} Beleg(e)`, ''];
+  for (const { r, i } of entries) {
+    const txt = r.art === 'pdf' ? await pageText(r) : null;
+    parts.push(`=== Beleg ${i + 1} ===`,
+      `Erkannt als: ${o(r).typ}, Betrag ${o(r).betrag ?? '–'} ${r.waehrung || 'EUR'}, Datum ${o(r).datum || '–'} (Regel: ${r.regel || 'keine'}${r.sicher === false ? ', unsicher' : ''})`,
+      `Richtig wäre (vom Nutzer eingetragen): Typ ${r.typ}, Betrag ${r.betrag ?? '___'}, Datum ${r.datum || '___'}`,
+      txt == null ? '(Beleg-Text nicht verfügbar)' : `--- Text der Beleg-Seite ---\n${txt}`, '');
+  }
+  $('#repIntro').textContent = intro ? `Bei ${entries.length} Beleg(en) war die Erkennung unsicher oder du hast Werte korrigiert. Wenn du magst, schick uns diesen Text, damit die Erkennung besser wird.` : '';
+  $('#repIntro').hidden = !intro;
+  $('#repText').value = parts.join('\n').slice(0, 40000);
   $('#repStatus').textContent = '';
   $('#repMail').hidden = !KONTAKT.mail;
   $('#rep').showModal();
 }
+const openReport = (r) => openReportFor([{ r, i: state.rows.indexOf(r) }], false);
 $('#repClose').onclick = () => $('#rep').close();
 $('#repCopy').onclick = async () => {
   try { await navigator.clipboard.writeText($('#repText').value); $('#repStatus').textContent = 'Kopiert. Jetzt an den Ansprechpartner schicken.'; }
@@ -684,7 +698,7 @@ function warnings() {
     if (r.betrag == null) w.push(`Beleg ${i + 1}: Betrag fehlt`);
     if ((r.waehrung || 'EUR') !== 'EUR' && !(Number(r.kurs) > 0 && Number(r.kurs) !== 1)) w.push(`Beleg ${i + 1}: Wechselkurs für ${r.waehrung} prüfen`);
     if (!r.datum) w.push(`Beleg ${i + 1}: Datum fehlt`);
-    if (isPartial(r) && !komOnly(r)) w.push(`Beleg ${i + 1}: Anteilige Abrechnung bitte im Kommentar begründen`);
+    if (isPartial(r) && !komOnly(r)) w.push(`Beleg ${i + 1}: Kommentar zur anteiligen Abrechnung fehlt`);
   });
   if (state.rows.length > MAXROWS) w.push(`Das Formular hat ${MAXROWS} Zeilen, du hast ${state.rows.length} Belege`);
   return w;
@@ -701,7 +715,7 @@ const TOT = (v, bold = true) => `<div class="tot c bl r ${bold ? 'bd' : ''}">${v
 // Automatische Texte stehen direkt in den Textfeldern und bleiben dort frei bearbeitbar.
 // Solange der Nutzer den automatischen Teil nicht selbst geändert hat, wird er mitgeführt.
 const autoKom = (r) => (isPartial(r) ? `Anteilig abgerechnet: ${r.tn} von ${r.td} (${money(share(r))} von ${money(r.betrag)} ${r.waehrung || 'EUR'}).` : '');
-const komOnly = (r) => (r.kommentar || '').replace(r.autoK || '', '').trim(); // Kommentar ohne den Automatiktext
+const komOnly = (r) => (r.kommentar || '').trim(); // Warnung nur, wenn das Kommentarfeld ganz leer ist (der Automatiktext reicht)
 function belegBlock() {
   const lines = [];
   state.rows.forEach((r, i) => {
@@ -853,7 +867,6 @@ function renderSheet() {
   box.hidden = !w.length;
   box.innerHTML = w.length ? `Noch offen:<ul>${w.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
 }
-$('#print').onclick = () => window.print();
 
 // ---- Belegseiten in der Vorschau (so wie sie im fertigen PDF folgen)
 const rpImg = new Map(), rpDocs = new Map();
@@ -975,9 +988,11 @@ $('#dlPdf').onclick = async () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
     a.download = `RKA_${name}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    const rep = reportable();
     st.textContent = missing.length ? `PDF erstellt, aber Beleg ${missing.join(', ')} fehlt noch (Original nicht mehr vorhanden). Bitte neu hinzufügen und nochmal erstellen.` : 'PDF heruntergeladen.';
-  } catch (err) { console.error(err); st.textContent = 'Fehler: ' + err.message; }
+  } catch (err) { console.error(err); st.textContent = 'Fehler: ' + err.message; btn.disabled = false; return; }
   btn.disabled = false;
+  if (reportable().length) openReportFor(reportable(), true);
 };
 
 
