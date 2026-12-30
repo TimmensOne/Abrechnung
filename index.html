@@ -132,6 +132,8 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
 
 .page2 .sign{display:flex;gap:calc(60*var(--u));margin-top:calc(150*var(--u));font-size:calc(24*var(--u))}.page2 .sign>div{flex:1}.page2 .sline{border-bottom:1px solid #000;margin-bottom:calc(8*var(--u));height:calc(200*var(--u))}
 
+.mv{display:flex;align-items:center}.mv .del{padding:6px 7px;font-size:1rem}.mv .del[disabled]{opacity:.25;cursor:default}
+
 </style>
 </head>
 <body>
@@ -193,6 +195,7 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
     <input type="file" id="anlFile" accept="application/pdf,image/*" hidden>
     <input type="file" id="files" accept="application/pdf,image/*" multiple hidden>
     <div class="status" id="parseStatus"></div>
+    <p class="hint">Die Reihenfolge hier ist die Reihenfolge im Formular und im PDF (Beleg 1, 2, 3 …). Mit ▲ ▼ ordnest du die Belege zeitlich nach dem Ablauf der Reise, unabhängig vom Datum auf dem Beleg.</p>
     <div class="rows" id="rows"></div>
     <div class="btns"><button class="btn small" id="addRow">+ Beleg von Hand</button></div>
     <div class="totals"><span>Fahrtkosten insgesamt</span><span id="sumFahrt">0,00 €</span></div>
@@ -479,7 +482,7 @@ function cardHtml(r, i) {
         <div><label>Betrag</label><input type="number" step="0.01" inputmode="decimal" data-f="betrag" value="${r.betrag ?? ''}"></div>
         <div><label>Währung</label><input type="text" data-f="waehrung" maxlength="3" value="${esc(r.waehrung || 'EUR')}"></div>
         <div><label>Kurs</label><input type="number" step="0.0001" inputmode="decimal" data-f="kurs" value="${r.kurs ?? 1}"></div>
-        <button class="del" data-del aria-label="Beleg löschen" title="Löschen">×</button>
+        <div class="mv"><button class="del" data-up aria-label="Nach oben" title="Nach oben"${i === 0 ? ' disabled' : ''}>▲</button><button class="del" data-down aria-label="Nach unten" title="Nach unten"${i === state.rows.length - 1 ? ' disabled' : ''}>▼</button><button class="del" data-del aria-label="Beleg löschen" title="Löschen">×</button></div>
       </div>
       <div class="teil"><label>Nur anteilig abrechnen</label>
         <input type="number" min="0" step="any" inputmode="decimal" data-f="tn" value="${r.tn ?? ''}" aria-label="abrechenbarer Teil"> <span>von</span>
@@ -519,6 +522,14 @@ $('#rows').addEventListener('click', (e) => {
   if (e.target.matches('[data-adel]')) {
     const [x] = r.anl.splice(+e.target.dataset.adel, 1); fdel(x.file);
     save(); renderRows(); renderSheet(); return;
+  }
+  if (e.target.matches('[data-up],[data-down]')) { // Reihenfolge ändern: Beleg-Nummern im Formular und PDF folgen der Liste
+    const i = +card.dataset.i, j = e.target.matches('[data-up]') ? i - 1 : i + 1;
+    if (j < 0 || j >= state.rows.length) return;
+    [state.rows[i], state.rows[j]] = [state.rows[j], state.rows[i]];
+    save(); renderRows(); renderSheet();
+    document.querySelector(`#rows .bcard[data-i="${j}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    return;
   }
   if (!e.target.matches('[data-del]')) return;
   delete thumbs[r.id]; saveThumbs();
