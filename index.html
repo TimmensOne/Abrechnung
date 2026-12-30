@@ -122,6 +122,8 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
   .sheet.page2{break-before:page}
 }
 
+.meals{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:4px 0}.meals>span{min-width:90px;font-weight:600}.chk{display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400}.chk input{width:auto;margin:0}
+
 </style>
 </head>
 <body>
@@ -166,9 +168,10 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
       <div class="full"><label for="t_zweck">Zweck der Reise (Nummer, Veranstaltung)</label><input type="text" id="t_zweck" data-t="zweck"></div>
       <div><label>Beginn der Reise</label><div class="pair"><input type="date" data-t="rbD" aria-label="Datum"><input type="time" data-t="rbT" aria-label="Uhrzeit"></div></div>
       <div><label>Ende der Reise</label><div class="pair"><input type="date" data-t="reD" aria-label="Datum"><input type="time" data-t="reT" aria-label="Uhrzeit"></div></div>
-      <div><label>Beginn des Dienstgeschäftes</label><div class="pair"><input type="date" data-t="dbD" aria-label="Datum"><input type="time" data-t="dbT" aria-label="Uhrzeit"></div></div>
-      <div><label>Ende des Dienstgeschäftes</label><div class="pair"><input type="date" data-t="deD" aria-label="Datum"><input type="time" data-t="deT" aria-label="Uhrzeit"></div></div>
-      <div class="full"><label for="t_mit">Mitreisende / Begründung für PKW oder Taxi (optional)</label><input type="text" id="t_mit" data-t="mit"></div>
+      <div><label>Beginn der Maßnahme</label><div class="pair"><input type="date" data-t="dbD" aria-label="Datum"><input type="time" data-t="dbT" aria-label="Uhrzeit"></div></div>
+      <div><label>Ende der Maßnahme</label><div class="pair"><input type="date" data-t="deD" aria-label="Datum"><input type="time" data-t="deT" aria-label="Uhrzeit"></div></div>
+<div class="full"><label>Unentgeltlich gestellte Verpflegung (mindert das Tagegeld)</label><div class="meals"><span>Anreisetag</span><label class="chk"><input type="checkbox" data-meal="anF"> Frühstück</label><label class="chk"><input type="checkbox" data-meal="anM"> Mittag</label><label class="chk"><input type="checkbox" data-meal="anA"> Abend</label></div><div class="meals"><span>Abreisetag</span><label class="chk"><input type="checkbox" data-meal="abF"> Frühstück</label><label class="chk"><input type="checkbox" data-meal="abM"> Mittag</label><label class="chk"><input type="checkbox" data-meal="abA"> Abend</label></div></div>
+      <div class="full"><label for="t_mit">Mitreisende / Begründung für Mietwagen, PKW oder Taxi (optional)</label><input type="text" id="t_mit" data-t="mit"></div>
       <div class="full"><label for="t_datum">Datum der Abrechnung (leer = heute)</label><input type="date" id="t_datum" data-t="datum"></div>
     </div>
   </section>
@@ -314,6 +317,15 @@ const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438';
 const PKEY = 'rka.profile.v1', TKEY = 'rka.trip.v1';
 const TAGEGELD = 14; // An- und Abreisetag je 14 €, volle Tage dazwischen gibt es nicht
 const MAXROWS = 10;
+// Abzug je unentgeltlich gestellter Mahlzeit (20 % / 40 % / 40 % von 28 €)
+const ABZUG = { F: 5.6, M: 11.2, A: 11.2 };
+const MEAL_KEYS = ['anF', 'anM', 'anA', 'abF', 'abM', 'abA'];
+function tagegeld(t) {
+  const day = (p) => Math.min(TAGEGELD, ['F', 'M', 'A'].reduce((s, m) => s + (t[p + m] === '1' ? ABZUG[m] : 0), 0));
+  const an = day('an'), ab = day('ab');
+  const abzug = an + ab;
+  return { brutto: TAGEGELD * 2, abzug, netto: TAGEGELD * 2 - abzug };
+}
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const money = (n) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
@@ -340,6 +352,10 @@ document.querySelectorAll('[data-p]').forEach((el) => {
 document.querySelectorAll('[data-t]').forEach((el) => {
   el.value = state.t[el.dataset.t] || '';
   el.addEventListener('input', () => { state.t[el.dataset.t] = el.value; save(); renderSheet(); });
+});
+document.querySelectorAll('[data-meal]').forEach((el) => {
+  el.checked = state.t[el.dataset.meal] === '1';
+  el.addEventListener('change', () => { state.t[el.dataset.meal] = el.checked ? '1' : ''; save(); renderSheet(); });
 });
 
 $('#exportP').onclick = () => {
@@ -607,14 +623,14 @@ function renderSheet() {
   const p = state.p, t = state.t, rows = state.rows;
   const year = (t.rbD || t.dbD || today()).slice(0, 4);
   const abr = fmtDate(t.datum || today());
-  const fahrt = fahrtSumme(), tage = TAGEGELD * 2, gesamt = fahrt + tage;
+  const fahrt = fahrtSumme(), tg2 = tagegeld(t), tage = tg2.netto, gesamt = fahrt + tage;
   const COLS_A = [236, 100, 137, 155, 100, 119, 30, 162];
   const n = Math.max(MAXROWS, rows.length);
 
   // Kopf
   const dtRow = (lbl, d, tm, dd, dtm) => G([236, 70, 120, 63, 78, 241, 140, 85, 40, 125, 97], [
     C(lbl), C('Datum'), C(esc(fmtDate(d)), 'gr'), C('Uhrzeit'), C(esc(tm || ''), 'gr m'),
-    C('des Dienstgeschäftes:'), C('Datum:'), C(esc(fmtShort(dd)), 'bd r'), C(''), C('Uhrzeit'), C(esc(dtm || ''), 'bd')]);
+    C('...der Maßnahme:'), C('Datum:'), C(esc(fmtShort(dd)), 'bd r'), C(''), C('Uhrzeit'), C(esc(dtm || ''), 'bd')]);
   const kopf = `<div class="kopf">
     ${G([236, 392, 217, 450], [C('Vor- und Zuname:'), C(`<b>${esc(p.name)}</b>`, 'gr d'), C('Funktion:'), C(esc(p.funktion), 'or d')])}
     ${G([236, 392, 217, 450], [C('Straße, Nummer:'), C(esc(p.strasse), 'gr d'), C('PLZ, Wohnort:'), C(esc(p.plzort), 'gr d')])}
@@ -636,7 +652,7 @@ function renderSheet() {
   }
   const hdr = (first) => G(COLS_A, [C(first, ''), C('Beleg #'), C('Beleg-Datum'), C('Betrag'), C('Währung'), C('Wechselkurs'), C('', 'nb'), C('', 'nb')], 'h');
 
-  const mitA = `<div class="g">${C('Mitreisende (für die hier Ausgaben enthalten sind); namentlich aufführen; Begründung für PKW oder Taxi:')}</div>
+  const mitA = `<div class="g">${C('Mitreisende (für die hier Ausgaben enthalten sind); namentlich aufführen; Begründung für Mietwagen, PKW oder Taxi:')}</div>
     <div class="mbox gr d">${esc(t.mit || '')}</div>`;
 
   // B (leer, aber im Formular vorhanden)
@@ -652,7 +668,9 @@ function renderSheet() {
 
   // C Tagegeld
   const COLS_C = [236, 100, 67, 72, 75, 78, 93, 126, 30, 162];
-  const tg = (lbl) => G(COLS_C, [C(lbl, 'or m sm d'), C(en(TAGEGELD) + '€', 'r'), C(''), C('1', 'gr r d'), C('Tag ='), C(en(TAGEGELD), 'bl r d'), C(''), C('', 'gr d'), C('=', 'm'), C(en(TAGEGELD), 'bl r d')]);
+  const COLS_V = [236, 70, 120, 70, 100, 70, 100, 70, 203];
+  const mealRow = (lbl, p) => G(COLS_V, [C(lbl, 'or m sm d'), C('1', 'bl r d'), C('Frühstück', 'r'), C(state.t[p + 'F'] === '1' ? '1' : '0', 'gr r d'),
+    C('Mittag', 'r'), C(state.t[p + 'M'] === '1' ? '1' : '0', 'gr r d'), C('Abend', 'r'), C(state.t[p + 'A'] === '1' ? '1' : '0', 'gr r d'), C('')]);
 
   const body = `<div class="body">
     <div class="box">Auszahlungsbetrag</div>
@@ -668,8 +686,10 @@ function renderSheet() {
     ${bBlock}
     <div class="sp"></div>
     <div class="g">${C('C. Verpflegungspauschale/Tagegeld', 'bd ul')}</div>
-    ${tg('Anreisetag')}
-    ${tg('Abreisetag')}
+    ${G(COLS_C, [C('mehr als 8 Std.', 'or m sm d'), C(en(TAGEGELD) + '€', 'r'), C(''), C('2', 'gr r d'), C('Tage ='), C(en(tg2.brutto), 'bl r d'), C('- Abzug', 'r'), C(en(tg2.abzug), 'bl r d'), C('=', 'm'), C(en(tage), 'bl r d')])}
+    <div class="g">${C('Erhaltene unentgeltliche Verpflegung (Anzahl)', 'sm')}</div>
+    ${mealRow('Anreisetag', 'an')}
+    ${mealRow('Abreisetag', 'ab')}
     <div class="sp"></div>
     ${G([1039], [C('Verpflegungsgeld insgesamt', 'bd') + TOT(en(tage))])}
     <div class="sp"></div>
@@ -693,7 +713,7 @@ function renderSheet() {
       <div class="c gr d" style="height:${U(92)}"></div><div></div>
     </div>
   </div>
-  <div class="achtung"><span>Achtung: Blaue Felder bitte nicht ausfüllen! Werden automatisch berechnet!</span><span>01/01/${esc(year)}</span></div>`;
+  <div class="achtung"><span>Achtung: Blaue Felder bitte nicht ändern!</span><span>01/01/${esc(year)}</span></div>`;
 
   const erl = (t.erl || '').trim();
   $('#sheetmount').innerHTML = `
@@ -718,7 +738,7 @@ $('#print').onclick = () => window.print();
 
 
 // ---- Reisedaten importieren (Datei oder Link vom Trainer) ---------------------
-const TRIP_KEYS = ['von', 'nach', 'zweck', 'rbD', 'rbT', 'reD', 'reT', 'dbD', 'dbT', 'deD', 'deT'];
+const TRIP_KEYS = ['von', 'nach', 'zweck', 'rbD', 'rbT', 'reD', 'reT', 'dbD', 'dbT', 'deD', 'deT', ...MEAL_KEYS];
 function cleanTrip(o) {
   const out = {};
   if (!o || typeof o !== 'object') return out;
@@ -726,6 +746,7 @@ function cleanTrip(o) {
     let v = o[k];
     if (typeof v !== 'string') continue;
     v = v.trim().slice(0, 200);
+    if (MEAL_KEYS.includes(k)) { if (v === '1') out[k] = '1'; continue; }
     if (/^..D$/.test(k) && v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) continue; // Datum
     if (/^..T$/.test(k) && v && !/^\d{2}:\d{2}$/.test(v)) continue;       // Uhrzeit
     out[k] = v;
@@ -741,6 +762,7 @@ function applyTrip(raw) {
   }
   TRIP_KEYS.forEach((k) => { state.t[k] = trip[k] || ''; });
   document.querySelectorAll('[data-t]').forEach((el) => { el.value = state.t[el.dataset.t] || ''; });
+  document.querySelectorAll('[data-meal]').forEach((el) => { el.checked = state.t[el.dataset.meal] === '1'; });
   save(); renderRows(); renderSheet();
   $('#tripStatus').textContent = `Reise geladen: ${trip.von || '?'} → ${trip.nach || '?'}`;
   return true;

@@ -122,6 +122,8 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
   .sheet.page2{break-before:page}
 }
 
+.meals{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:4px 0}.meals>span{min-width:90px;font-weight:600}.chk{display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400}.chk input{width:auto;margin:0}
+
 </style>
 </head>
 <body>
@@ -137,8 +139,9 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
       <div class="full"><label for="zweck">Zweck der Reise (Nummer, Veranstaltung)</label><input type="text" id="zweck" placeholder="z. B. 52533605, WC-4_EOC"></div>
       <div><label>Beginn der Reise</label><div class="pair"><input type="date" id="rbD"><input type="time" id="rbT"></div></div>
       <div><label>Ende der Reise</label><div class="pair"><input type="date" id="reD"><input type="time" id="reT"></div></div>
-      <div><label>Beginn des Dienstgeschäftes</label><div class="pair"><input type="date" id="dbD"><input type="time" id="dbT"></div></div>
-      <div><label>Ende des Dienstgeschäftes</label><div class="pair"><input type="date" id="deD"><input type="time" id="deT"></div></div>
+      <div><label>Beginn der Maßnahme</label><div class="pair"><input type="date" id="dbD"><input type="time" id="dbT"></div></div>
+      <div><label>Ende der Maßnahme</label><div class="pair"><input type="date" id="deD"><input type="time" id="deT"></div></div>
+<div class="full"><label>Unentgeltlich gestellte Verpflegung (mindert das Tagegeld)</label><div class="meals"><span>Anreisetag</span><label class="chk"><input type="checkbox" id="anF"> Frühstück</label><label class="chk"><input type="checkbox" id="anM"> Mittag</label><label class="chk"><input type="checkbox" id="anA"> Abend</label></div><div class="meals"><span>Abreisetag</span><label class="chk"><input type="checkbox" id="abF"> Frühstück</label><label class="chk"><input type="checkbox" id="abM"> Mittag</label><label class="chk"><input type="checkbox" id="abA"> Abend</label></div></div>
     </div>
     <div class="btns">
       <button class="btn primary" id="copyLink">Link kopieren</button>
@@ -150,9 +153,10 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
   </section>
 </div>
 <script type="module">
-const KEYS = ['von', 'nach', 'zweck', 'rbD', 'rbT', 'reD', 'reT', 'dbD', 'dbT', 'deD', 'deT'];
+const KEYS = ['von', 'nach', 'zweck', 'rbD', 'rbT', 'reD', 'reT', 'dbD', 'dbT', 'deD', 'deT', 'anF', 'anM', 'anA', 'abF', 'abM', 'abA'];
 const $ = (s) => document.querySelector(s);
-const data = () => Object.fromEntries(KEYS.map((k) => [k, $('#' + k).value.trim()]).filter(([, v]) => v));
+const val = (k) => { const e = $('#' + k); return e.type === 'checkbox' ? (e.checked ? '1' : '') : e.value.trim(); };
+const data = () => Object.fromEntries(KEYS.map((k) => [k, val(k)]).filter(([, v]) => v));
 const payload = () => JSON.stringify({ typ: 'rka-reise', version: 1, reise: data() });
 
 function b64url(str) {
@@ -164,6 +168,7 @@ const link = () => new URL('index.html', location.href).href.split('#')[0] + '#r
 
 function update() { $('#out').value = Object.keys(data()).length ? link() : ''; }
 document.querySelectorAll('input').forEach((el) => el.addEventListener('input', update));
+document.querySelectorAll('input[type=checkbox]').forEach((el) => el.addEventListener('change', update));
 
 $('#copyLink').onclick = async () => {
   update();
