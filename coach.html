@@ -103,7 +103,7 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
 .tot{position:absolute;left:calc(1071*var(--u));width:calc(123*var(--u));height:calc(29.5*var(--u));bottom:0}
 .tot.c{padding:0 calc(5*var(--u))}
 .eur{position:absolute;left:calc(1199*var(--u));bottom:0;line-height:calc(27*var(--u));font-weight:bold}
-.mbox{height:calc(62*var(--u));padding:calc(3*var(--u)) calc(5*var(--u));width:calc(847*var(--u));overflow:hidden;white-space:pre-wrap;line-height:calc(26*var(--u))}
+.mbox{min-height:calc(62*var(--u));padding:calc(3*var(--u)) calc(5*var(--u));width:calc(847*var(--u));overflow:hidden;white-space:pre-wrap;line-height:calc(26*var(--u))}
 .fbox{border:2px solid #000;width:calc(1295*var(--u));margin-top:calc(30*var(--u));padding-bottom:calc(55*var(--u))}
 .fbox .sm{line-height:calc(26*var(--u));padding:0 calc(3*var(--u))}
 .achtung{display:flex;gap:calc(12*var(--u));margin-top:calc(14*var(--u))}
@@ -124,21 +124,26 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
 
 .meals{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:4px 0}.meals>span{min-width:90px;font-weight:600}.chk{display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400}.chk input{width:auto;margin:0}
 
+.rpage{padding:0;aspect-ratio:210/297;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}.rpage img{width:100%;height:100%;object-fit:contain;display:block}.rlabel{position:absolute;left:6px;top:6px;background:rgba(255,255,255,.85);font:bold 11px/1 Helvetica,Arial,sans-serif;padding:3px 5px;color:#000}.rmiss{padding:20px;text-align:center;color:#a33;font:14px/1.4 system-ui,sans-serif}
+
+.bhead{display:flex;gap:8px;align-items:center;margin-bottom:8px}.bhead label{margin:0}.bhead select{width:auto}.anl{margin:10px 0}.arow{display:flex;gap:8px;align-items:center;margin:4px 0}.arow select{width:auto;flex:0 0 auto}.arow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9rem}.arow .del{background:none;border:0;color:#a33;cursor:pointer;font-size:1.2rem;padding:4px 8px}
+
+.teil{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.teil label{margin:0}.teil input{width:80px}
+
+.page2 .sign{display:flex;gap:calc(60*var(--u));margin-top:calc(150*var(--u));font-size:calc(24*var(--u))}.page2 .sign>div{flex:1}.page2 .sline{border-bottom:1px solid #000;margin-bottom:calc(8*var(--u));height:calc(200*var(--u))}
+
 </style>
 </head>
 <body>
 <div class="wrap">
   <header class="top">
     <h1>Reise anlegen</h1>
-    <p>Für Trainer: Reisedaten einmal eintragen, dann Link oder Datei an die Athleten schicken. Nichts wird hochgeladen.</p>
+    <p>Für Trainer: Reisedaten einmal eintragen, dann Link oder Datei an die Athleten schicken. Nichts wird hochgeladen. „Reise von“ sowie Beginn und Ende der Reise tragen die Athleten selbst ein.</p>
   </header>
   <section class="card">
     <div class="grid">
-      <div><label for="von">Reise von</label><input type="text" id="von"></div>
       <div><label for="nach">nach</label><input type="text" id="nach"></div>
       <div class="full"><label for="zweck">Zweck der Reise (Nummer, Veranstaltung)</label><input type="text" id="zweck" placeholder="z. B. 52533605, WC-4_EOC"></div>
-      <div><label>Beginn der Reise</label><div class="pair"><input type="date" id="rbD"><input type="time" id="rbT"></div></div>
-      <div><label>Ende der Reise</label><div class="pair"><input type="date" id="reD"><input type="time" id="reT"></div></div>
       <div><label>Beginn der Maßnahme</label><div class="pair"><input type="date" id="dbD"><input type="time" id="dbT"></div></div>
       <div><label>Ende der Maßnahme</label><div class="pair"><input type="date" id="deD"><input type="time" id="deT"></div></div>
 <div class="full"><label>Unentgeltlich gestellte Verpflegung (mindert das Tagegeld)</label><div class="meals"><span>Anreisetag</span><label class="chk"><input type="checkbox" id="anF"> Frühstück</label><label class="chk"><input type="checkbox" id="anM"> Mittag</label><label class="chk"><input type="checkbox" id="anA"> Abend</label></div><div class="meals"><span>Abreisetag</span><label class="chk"><input type="checkbox" id="abF"> Frühstück</label><label class="chk"><input type="checkbox" id="abM"> Mittag</label><label class="chk"><input type="checkbox" id="abA"> Abend</label></div></div>
@@ -153,7 +158,7 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
   </section>
 </div>
 <script type="module">
-const KEYS = ['von', 'nach', 'zweck', 'rbD', 'rbT', 'reD', 'reT', 'dbD', 'dbT', 'deD', 'deT', 'anF', 'anM', 'anA', 'abF', 'abM', 'abA'];
+const KEYS = ['nach', 'zweck', 'dbD', 'dbT', 'deD', 'deT', 'anF', 'anM', 'anA', 'abF', 'abM', 'abA'];
 const $ = (s) => document.querySelector(s);
 const val = (k) => { const e = $('#' + k); return e.type === 'checkbox' ? (e.checked ? '1' : '') : e.value.trim(); };
 const data = () => Object.fromEntries(KEYS.map((k) => [k, val(k)]).filter(([, v]) => v));
