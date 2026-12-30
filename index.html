@@ -124,6 +124,8 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
 
 .meals{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:4px 0}.meals>span{min-width:90px;font-weight:600}.chk{display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400}.chk input{width:auto;margin:0}
 
+.rpage{padding:0;aspect-ratio:210/297;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}.rpage img{width:100%;height:100%;object-fit:contain;display:block}.rlabel{position:absolute;left:6px;top:6px;background:rgba(255,255,255,.85);font:bold 11px/1 Helvetica,Arial,sans-serif;padding:3px 5px;color:#000}.rmiss{padding:20px;text-align:center;color:#a33;font:14px/1.4 system-ui,sans-serif}
+
 </style>
 </head>
 <body>
@@ -203,7 +205,7 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
       <div class="btns"><button class="btn primary" id="dlPdf">Fertiges PDF herunterladen (mit Belegen)</button><button class="btn" id="print">Nur Formular drucken</button></div>
       <p class="hint" style="margin-top:8px" id="dlStatus">Formular, Erläuterung und alle Belege in einer Datei. Das PDF entsteht in deinem Browser, nichts wird hochgeladen.</p>
     </div>
-    <div class="sheetwrap"><div id="sheetmount"></div></div>
+    <div class="sheetwrap"><div id="sheetmount"></div><div id="rcptmount" class="no-print"></div></div>
   </section>
 </div>
 <dialog id="rep" class="no-print">
@@ -743,11 +745,57 @@ function renderSheet() {
   </div></div>
   ${erl ? `<div class="sheet page2"><div class="f"><h3>Erläuterung zur RKA</h3><div class="txt">${esc(erl)}</div><div class="txt" style="margin-top:${U(40)}">${esc(abr)}</div></div></div>` : ''}`;
 
+  renderReceiptPages();
   const w = warnings(), box = $('#warn');
   box.hidden = !w.length;
   box.innerHTML = w.length ? `Noch offen:<ul>${w.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
 }
 $('#print').onclick = () => window.print();
+
+// ---- Belegseiten in der Vorschau (so wie sie im fertigen PDF folgen)
+const rpImg = new Map(), rpDocs = new Map();
+let rpSig = '', rpToken = 0;
+async function rpRender(r) {
+  const k = `${r.file}#${r.art === 'pdf' ? r.seite ?? 0 : 0}`;
+  if (rpImg.has(k)) return rpImg.get(k);
+  const rec = await fget(r.file);
+  let url = null;
+  if (rec) {
+    try {
+      if (r.art === 'pdf') {
+        let doc = rpDocs.get(r.file);
+        if (!doc) { const pdfjs = await loadPdfjs(); doc = await pdfjs.getDocument({ data: new Uint8Array(await new Response(rec.blob).arrayBuffer()) }).promise; rpDocs.set(r.file, doc); }
+        const page = await doc.getPage(Math.min(r.seite ?? 0, doc.numPages - 1) + 1);
+        const vp = page.getViewport({ scale: 900 / page.getViewport({ scale: 1 }).width });
+        const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+        await page.render({ canvasContext: c.getContext('2d'), canvas: c, viewport: vp }).promise;
+        url = c.toDataURL('image/jpeg', 0.8);
+      } else {
+        const j = await photoJpeg(new File([rec.blob], rec.name, { type: rec.type }));
+        url = URL.createObjectURL(new Blob([j.bytes], { type: 'image/jpeg' }));
+      }
+    } catch (e) { console.warn('Belegseite nicht darstellbar', e); }
+  }
+  if (url) rpImg.set(k, url);
+  return url;
+}
+async function renderReceiptPages() {
+  const mount = $('#rcptmount'); if (!mount) return;
+  const items = [], seen = new Set();
+  state.rows.forEach((r, i) => { const k = `${r.file}#${r.art === 'pdf' ? r.seite ?? 0 : 0}`; if (!seen.has(k)) { seen.add(k); items.push({ r, n: i + 1 }); } });
+  const sig = items.map((x) => `${x.n}:${x.r.file}:${x.r.seite ?? 0}`).join('|');
+  if (sig === rpSig) return;
+  rpSig = sig; const my = ++rpToken;
+  mount.innerHTML = '';
+  for (const { r, n } of items) {
+    const url = await rpRender(r);
+    if (my !== rpToken) return;
+    const d = document.createElement('div'); d.className = 'sheet rpage';
+    d.innerHTML = url ? `<img src="${url}" alt="Beleg ${n}"><span class="rlabel">Beleg ${n}</span>`
+      : `<div class="rmiss">Beleg ${n}: Original nicht mehr vorhanden.<br>Bitte die Datei neu hinzufügen, sonst fehlt die Seite im PDF.</div>`;
+    mount.appendChild(d);
+  }
+}
 
 // ---- Fertiges PDF: Formular + Erläuterung + Belege (alles im Browser, nichts wird hochgeladen)
 const LIBS = { pdflib: 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js', h2c: 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js' };
