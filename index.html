@@ -128,6 +128,8 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
 
 .bhead{display:flex;gap:8px;align-items:center;margin-bottom:8px}.bhead label{margin:0}.bhead select{width:auto}.anl{margin:10px 0}.arow{display:flex;gap:8px;align-items:center;margin:4px 0}.arow select{width:auto;flex:0 0 auto}.arow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9rem}.arow .del{background:none;border:0;color:#a33;cursor:pointer;font-size:1.2rem;padding:4px 8px}
 
+.teil{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.teil label{margin:0}.teil input{width:80px}
+
 </style>
 </head>
 <body>
@@ -198,6 +200,7 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
     <h2>4 · Erläuterung</h2>
     <p class="hint">Freitext, wird als zweite Seite angehängt. Zum Beispiel warum ein Mietwagen nötig war.</p>
     <textarea id="erl" data-t="erl" placeholder="Erläuterung zur RKA …"></textarea>
+    <p class="hint">Die Kommentare der Belege und anteilige Abrechnungen werden automatisch unten angehängt, mit Beleg-Nummer.</p>
     <!-- Später: Button "Entwurf mit KI" hier einhängen -->
   </section>
 
@@ -346,7 +349,11 @@ const store = {
 
 const state = { p: store.get(PKEY) || {}, t: (store.get(TKEY) || {}).t || {}, rows: (store.get(TKEY) || {}).rows || [] };
 const save = () => { store.set(PKEY, state.p); store.set(TKEY, { t: state.t, rows: state.rows }); };
-const amount = (r) => Math.round((Number(r.betrag) || 0) * (Number(r.kurs) || 1) * 100) / 100;
+// Anteilig abrechnen: z. B. 7 von 10 Tagen -> nur 7/10 des Betrags
+const ratio = (r) => { const n = Number(r.tn), d = Number(r.td); return n > 0 && d > 0 && n < d ? n / d : 1; };
+const isPartial = (r) => ratio(r) < 1;
+const share = (r) => Math.round((Number(r.betrag) || 0) * ratio(r) * 100) / 100;
+const amount = (r) => Math.round(share(r) * (Number(r.kurs) || 1) * 100) / 100;
 const fahrtSumme = () => state.rows.reduce((s, r) => s + amount(r), 0);
 
 // ---- Felder binden
@@ -438,6 +445,10 @@ function notesHtml(r) {
     if (thumbs[r.id]) n.push(note('info', 'Markierung im Beleg: gelb = Betrag, blau = Datum'));
     if (r.sicher === false) n.push(note('warn', '<b>Bitte prüfen:</b> Anbieter nicht genau bekannt, Betrag und Datum stammen aus der allgemeinen Suche.'));
   }
+  if (isPartial(r)) {
+    n.push(note('edit', `<b>Anteilig:</b> ${r.tn} von ${r.td} → ${money(share(r))} € von ${money(r.betrag)} ${esc(r.waehrung || 'EUR')} werden abgerechnet.`));
+    if (!(r.kommentar || '').trim()) n.push(note('warn', 'Bitte unten kurz begründen, warum nur ein Teil abgerechnet wird. Der Kommentar kommt in die Erläuterung.'));
+  } else if (Number(r.tn) > 0 && Number(r.td) > 0) n.push(note('warn', 'Anteil ungültig: der Teil muss kleiner sein als das Ganze. Es wird der volle Betrag abgerechnet.'));
   if (r.quelle) n.push(note('info', `Datei: ${esc(r.quelle)}`));
   n.push(note('info', `Falsch erkannt? <button class="link" data-report>Melden</button>`));
   return n.join('');
@@ -459,12 +470,15 @@ function cardHtml(r, i) {
         <div><label>Kurs</label><input type="number" step="0.0001" inputmode="decimal" data-f="kurs" value="${r.kurs ?? 1}"></div>
         <button class="del" data-del aria-label="Beleg löschen" title="Löschen">×</button>
       </div>
+      <div class="teil"><label>Nur anteilig abrechnen</label>
+        <input type="number" min="0" step="any" inputmode="decimal" data-f="tn" value="${r.tn ?? ''}" aria-label="abrechenbarer Teil"> <span>von</span>
+        <input type="number" min="0" step="any" inputmode="decimal" data-f="td" value="${r.td ?? ''}" aria-label="Gesamt"> <span class="hint">z. B. 7 von 10 Tagen beim Mietwagen</span></div>
       <div class="notes">${notesHtml(r)}</div>
       <div class="anl"><label>Weitere Dokumente zu diesem Beleg (kommen im PDF direkt dahinter)</label>
         ${(r.anl || []).map((x, j) => `<div class="arow"><select data-a="${j}">${dokOpts(x.dok)}</select><span>${esc(x.name)}${x.pages > 1 ? ` (${x.pages} S.)` : ''}</span><button class="del" data-adel="${j}" aria-label="Dokument entfernen" title="Entfernen">×</button></div>`).join('')}
         <button class="btn small" data-aadd>+ Dokument anhängen</button></div>
-      <label>Eigener Kommentar (nur hier sichtbar, kommt nicht ins PDF)</label>
-      <textarea data-f="kommentar" rows="2" placeholder="z. B. Tanken Mietwagen Vilnius">${esc(r.kommentar || '')}</textarea>
+      <label>Kommentar (steht am Ende der Erläuterung, mit Bezug auf diesen Beleg)</label>
+      <textarea data-f="kommentar" rows="2" placeholder="z. B. Mietwagen 10 Tage gemietet, Maßnahme nur 7 Tage">${esc(r.kommentar || '')}</textarea>
     </div>
   </div>`;
 }
@@ -477,9 +491,9 @@ $('#rows').addEventListener('input', (e) => {
   if (card && e.target.dataset.a !== undefined) { state.rows[+card.dataset.i].anl[+e.target.dataset.a].dok = e.target.value; save(); renderSheet(); return; }
   if (!card || !f) return;
   const r = state.rows[+card.dataset.i];
-  if (f === 'kommentar') { r.kommentar = e.target.value; save(); return; }
+  if (f === 'kommentar') { r.kommentar = e.target.value; card.querySelector('.notes').innerHTML = notesHtml(r); save(); renderSheet(); return; }
   if (f === 'dok') { r.dok = e.target.value; save(); renderSheet(); return; }
-  r[f] = f === 'betrag' || f === 'kurs' ? (e.target.value === '' ? null : Number(e.target.value)) : f === 'waehrung' ? e.target.value.toUpperCase() : e.target.value;
+  r[f] = ['betrag', 'kurs', 'tn', 'td'].includes(f) ? (e.target.value === '' ? null : Number(e.target.value)) : f === 'waehrung' ? e.target.value.toUpperCase() : e.target.value;
   r.sicher = true; card.classList.remove('check');
   card.querySelector('.notes').innerHTML = notesHtml(r);
   save(); updateTotals(); renderSheet();
@@ -668,6 +682,7 @@ function warnings() {
     if (r.betrag == null) w.push(`Beleg ${i + 1}: Betrag fehlt`);
     if ((r.waehrung || 'EUR') !== 'EUR' && !(Number(r.kurs) > 0 && Number(r.kurs) !== 1)) w.push(`Beleg ${i + 1}: Wechselkurs für ${r.waehrung} prüfen`);
     if (!r.datum) w.push(`Beleg ${i + 1}: Datum fehlt`);
+    if (isPartial(r) && !(r.kommentar || '').trim()) w.push(`Beleg ${i + 1}: Anteilige Abrechnung bitte im Kommentar begründen`);
   });
   if (state.rows.length > MAXROWS) w.push(`Das Formular hat ${MAXROWS} Zeilen, du hast ${state.rows.length} Belege`);
   return w;
@@ -681,6 +696,18 @@ const G = (cols, cells, cls = '') => `<div class="g ${cls}" style="grid-template
 const C = (txt = '', cls = '') => `<div class="c ${cls}">${txt}</div>`;
 const TOT = (v, bold = true) => `<div class="tot c bl r ${bold ? 'bd' : ''}">${v}</div><span class="eur">EUR</span>`;
 
+// Freitext + automatisch die Beleg-Kommentare (mit Bezug) und Anteile am Ende
+function erlFull() {
+  const lines = [];
+  state.rows.forEach((r, i) => {
+    const kom = (r.kommentar || '').trim(), parts = [];
+    if (isPartial(r)) parts.push(`Anteilig abgerechnet: ${r.tn} von ${r.td} (${money(share(r))} von ${money(r.betrag)} ${r.waehrung || 'EUR'}).`);
+    if (kom) parts.push(kom);
+    if (parts.length) lines.push(`Beleg ${i + 1} (${r.typ}${r.datum ? ', ' + fmtDate(r.datum) : ''}): ${parts.join(' ')}`);
+  });
+  const free = (state.t.erl || '').trim();
+  return [free, lines.length ? 'Anmerkungen zu den Belegen:\n' + lines.join('\n') : ''].filter(Boolean).join('\n\n');
+}
 function renderSheet() {
   const p = state.p, t = state.t, rows = state.rows;
   const year = (t.rbD || t.dbD || today()).slice(0, 4);
@@ -708,7 +735,7 @@ function renderSheet() {
     const r = rows[i];
     aRows += G(COLS_A, [
       C(r ? esc(r.typ) : '', 'or d'), C(i + 1, 'm d'), C(r ? esc(fmtDate(r.datum)) : '', 'd'),
-      C(r && r.betrag != null ? en(r.betrag) : '', 'gr d r'), C(r ? esc((r.waehrung || 'EUR') === 'EUR' ? 'Euro' : r.waehrung) : '', 'gr d'),
+      C(r && r.betrag != null ? en(share(r)) : '', 'gr d r'), C(r ? esc((r.waehrung || 'EUR') === 'EUR' ? 'Euro' : r.waehrung) : '', 'gr d'),
       C(r ? (Number(r.kurs) || 1).toFixed(4) : '', 'gr d r'), C(''), C(en(r ? amount(r) : 0), 'bl d r'),
     ]);
   }
@@ -777,7 +804,7 @@ function renderSheet() {
   </div>
   <div class="achtung"><span>Achtung: Blaue Felder bitte nicht ändern!</span><span>01/01/${esc(year)}</span></div>`;
 
-  const erl = (t.erl || '').trim();
+  const erl = erlFull();
   $('#sheetmount').innerHTML = `
   <div class="sheet"><div class="f">
     <div class="head">
