@@ -224,7 +224,7 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
 import { REGELN, KONTAKT } from './regeln.js';
 // ---- Erkennungs-Engine: wendet die Regeln aus regeln.js an -------------------
 
-const TYPEN = ['Flug', 'Fernverkehr (Bahn/Bus)', 'Mietauto', 'Taxi / ÖPNV', 'Sonstiges'];
+const TYPEN = ['Flug', 'Fernverkehr (Bahn/Bus)', 'Nahverkehr', 'Mietauto', 'Taxi / ÖPNV', 'Sonstiges'];
 
 const MON = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
 const pad = (n) => String(n).padStart(2, '0');
@@ -424,7 +424,7 @@ function notesHtml(r) {
     if (r.sicher === false) n.push(note('warn', '<b>Bitte prüfen:</b> Anbieter nicht genau bekannt, Betrag und Datum stammen aus der allgemeinen Suche.'));
   }
   if (r.quelle) n.push(note('info', `Datei: ${esc(r.quelle)}`));
-  if (pageCache[r.file]) n.push(note('info', `Falsch erkannt? <button class="link" data-report>Melden</button>`));
+  n.push(note('info', `Falsch erkannt? <button class="link" data-report>Melden</button>`));
   return n.join('');
 }
 
@@ -575,13 +575,17 @@ async function addFiles(files) {
 const maskText = (s) => s
   .replace(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,4})?\b/g, '[IBAN]')
   .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[E-Mail]');
-function openReport(r) {
+async function openReport(r) {
+  if (!pageCache[r.file] && r.art === 'pdf') { // nach dem Neuladen: Text aus dem gespeicherten Original neu lesen
+    try { const rec = await fget(r.file); if (rec) pageCache[r.file] = (await pdfLoad(new File([rec.blob], rec.name, { type: rec.type }))).texts; } catch (e) { console.warn(e); }
+  }
   const pages = pageCache[r.file] || [];
   const parts = [
     'Beleg-Erkennung melden',
     `Erkannt als: ${r.typ}, Betrag ${r.betrag ?? '–'} ${r.waehrung || 'EUR'}, Datum ${r.datum || '–'} (${r.hinweis || ''})`,
     `Richtig wäre (vom Nutzer eingetragen): Typ ${r.typ}, Betrag ${r.betrag ?? '___'}, Datum ${r.datum || '___'}`,
     '',
+    ...(pages.length ? [] : [r.art === 'pdf' ? '(Beleg-Text nicht verfügbar – Original fehlt, bitte neu hinzufügen)' : '(Foto – kein Text vorhanden, bitte Foto separat anhängen)']),
     ...pages.map((t, i) => `--- Text Seite ${i + 1} ---\n${maskText(t).trim()}`),
   ];
   $('#repText').value = parts.join('\n').slice(0, 12000);
