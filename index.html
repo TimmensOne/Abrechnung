@@ -103,7 +103,7 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
 .tot{position:absolute;left:calc(1071*var(--u));width:calc(123*var(--u));height:calc(29.5*var(--u));bottom:0}
 .tot.c{padding:0 calc(5*var(--u))}
 .eur{position:absolute;left:calc(1199*var(--u));bottom:0;line-height:calc(27*var(--u));font-weight:bold}
-.mbox{height:calc(62*var(--u));padding:calc(3*var(--u)) calc(5*var(--u));width:calc(847*var(--u));overflow:hidden;white-space:pre-wrap;line-height:calc(26*var(--u))}
+.mbox{min-height:calc(62*var(--u));padding:calc(3*var(--u)) calc(5*var(--u));width:calc(847*var(--u));overflow:hidden;white-space:pre-wrap;line-height:calc(26*var(--u))}
 .fbox{border:2px solid #000;width:calc(1295*var(--u));margin-top:calc(30*var(--u));padding-bottom:calc(55*var(--u))}
 .fbox .sm{line-height:calc(26*var(--u));padding:0 calc(3*var(--u))}
 .achtung{display:flex;gap:calc(12*var(--u));margin-top:calc(14*var(--u))}
@@ -746,7 +746,20 @@ function syncAuto() {
     if (erl !== (state.t.erl || '')) { state.t.erl = erl; const el = document.querySelector('#erl'); if (el) el.value = erl; }
     state.t.erlAuto = nu; changed = true;
   }
+  if (syncMiet()) changed = true;
   if (changed) save();
+}
+const MIET_TEXT = 'Mietwagen notwendig für den Transport der Athleten samt Gepäck und Ausrüstung sowie für die Logistik vor Ort; öffentlicher Nahverkehr reicht dafür nicht aus.';
+function syncMiet() {
+  const nu = state.rows.some((r) => r.typ === 'Mietauto') ? MIET_TEXT : '', old = state.t.mitAuto || '';
+  if (nu === old) return false;
+  let mit = state.t.mit || '';
+  if (old && mit.includes(old)) mit = mit.replace(old, nu);
+  else if (!old && nu) mit = (nu + (mit ? ' ' + mit : '')).trim();
+  mit = mit.replace(/\s{2,}/g, ' ').trim();
+  if (mit !== (state.t.mit || '')) { state.t.mit = mit; const el = document.querySelector('#t_mit'); if (el) el.value = mit; }
+  state.t.mitAuto = nu;
+  return true;
 }
 const erlFull = () => (state.t.erl || '').trim();
 function renderSheet() {
@@ -1016,7 +1029,7 @@ function applyTrip(raw) {
   const trip = cleanTrip(raw);
   if (!Object.keys(trip).length) { alert('In dieser Datei bzw. diesem Link stehen keine Reisedaten.'); return false; }
   if (state.rows.length && confirm(`Es sind noch ${state.rows.length} Beleg(e) der bisherigen Reise vorhanden.\nOK = Belege entfernen, Abbrechen = behalten`)) {
-    state.rows.forEach((r) => { if (r.file) fdel(r.file); (r.anl || []).forEach((x) => fdel(x.file)); }); state.rows = []; state.t.erl = ''; state.t.erlAuto = ''; state.t.mit = '';
+    state.rows.forEach((r) => { if (r.file) fdel(r.file); (r.anl || []).forEach((x) => fdel(x.file)); }); state.rows = []; state.t.erl = ''; state.t.erlAuto = ''; state.t.mit = ''; state.t.mitAuto = '';
     Object.keys(thumbs).forEach((k) => delete thumbs[k]); saveThumbs();
   }
   TRIP_KEYS.forEach((k) => { state.t[k] = trip[k] || ''; });
