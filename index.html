@@ -126,6 +126,8 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
 
 .rpage{padding:0;aspect-ratio:210/297;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}.rpage img{width:100%;height:100%;object-fit:contain;display:block}.rlabel{position:absolute;left:6px;top:6px;background:rgba(255,255,255,.85);font:bold 11px/1 Helvetica,Arial,sans-serif;padding:3px 5px;color:#000}.rmiss{padding:20px;text-align:center;color:#a33;font:14px/1.4 system-ui,sans-serif}
 
+.bhead{display:flex;gap:8px;align-items:center;margin-bottom:8px}.bhead label{margin:0}.bhead select{width:auto}.anl{margin:10px 0}.arow{display:flex;gap:8px;align-items:center;margin:4px 0}.arow select{width:auto;flex:0 0 auto}.arow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9rem}.arow .del{background:none;border:0;color:#a33;cursor:pointer;font-size:1.2rem;padding:4px 8px}
+
 </style>
 </head>
 <body>
@@ -184,6 +186,7 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
     <div class="drop" id="drop" tabindex="0" role="button">
       <strong>Belege hier ablegen oder tippen zum Auswählen</strong><br>PDF oder Foto, mehrere gleichzeitig möglich
     </div>
+    <input type="file" id="anlFile" accept="application/pdf,image/*" hidden>
     <input type="file" id="files" accept="application/pdf,image/*" multiple hidden>
     <div class="status" id="parseStatus"></div>
     <div class="rows" id="rows"></div>
@@ -397,6 +400,18 @@ const THKEY = 'rka.thumbs.v1';
 const thumbs = store.get(THKEY) || {}; // Beleg-ID -> kleines Vorschaubild, bleibt auf diesem Gerät
 const saveThumbs = () => store.set(THKEY, thumbs);
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const DOKS = ['Rechnung', 'Bankkontoauszug', 'Vergleichspreis', 'Sonstiges'];
+const dokOpts = (sel) => DOKS.map((d) => `<option ${d === sel ? 'selected' : ''}>${d}</option>`).join('');
+// Alle Seiten, die nach dem Formular ins PDF kommen (Vorschau und Download nutzen dieselbe Liste)
+function pdfItems() {
+  const items = [], seen = new Set();
+  state.rows.forEach((r, i) => {
+    const pk = `${r.file}#${r.art === 'pdf' ? r.seite ?? 0 : 0}`;
+    if (r.file && !seen.has(pk)) { seen.add(pk); items.push({ n: i + 1, dok: r.dok || 'Rechnung', file: r.file, art: r.art === 'pdf' ? 'pdf' : 'foto', page: r.seite ?? 0 }); }
+    for (const x of r.anl || []) for (let p = 0; p < (x.art === 'pdf' ? x.pages || 1 : 1); p++) items.push({ n: i + 1, dok: x.dok, file: x.file, art: x.art, page: p });
+  });
+  return items;
+}
 const pageCache = {}; // Dateischlüssel -> Seitentexte (nur im Speicher, wird nie gespeichert)
 state.rows.forEach((r) => { r.id ||= uid(); });
 
@@ -434,6 +449,7 @@ function cardHtml(r, i) {
   <div class="bcard ${r.sicher === false ? 'check' : ''}" data-i="${i}">
     <div class="bprev">${th ? `<img src="${th}" alt="Vorschau Beleg ${i + 1}" data-zoom>` : '<div class="noprev">Keine Vorschau</div>'}<div class="bnum">Beleg ${i + 1}</div></div>
     <div class="bmain">
+      <div class="bhead"><label>Dokumentart</label><select data-f="dok">${dokOpts(r.dok || 'Rechnung')}</select></div>
       <div class="rrow">
         <div class="typ"><label>Verkehrsmittel</label>
           <select data-f="typ">${TYPEN.map((t) => `<option ${t === r.typ ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
@@ -444,6 +460,9 @@ function cardHtml(r, i) {
         <button class="del" data-del aria-label="Beleg löschen" title="Löschen">×</button>
       </div>
       <div class="notes">${notesHtml(r)}</div>
+      <div class="anl"><label>Weitere Dokumente zu diesem Beleg (kommen im PDF direkt dahinter)</label>
+        ${(r.anl || []).map((x, j) => `<div class="arow"><select data-a="${j}">${dokOpts(x.dok)}</select><span>${esc(x.name)}${x.pages > 1 ? ` (${x.pages} S.)` : ''}</span><button class="del" data-adel="${j}" aria-label="Dokument entfernen" title="Entfernen">×</button></div>`).join('')}
+        <button class="btn small" data-aadd>+ Dokument anhängen</button></div>
       <label>Eigener Kommentar (nur hier sichtbar, kommt nicht ins PDF)</label>
       <textarea data-f="kommentar" rows="2" placeholder="z. B. Tanken Mietwagen Vilnius">${esc(r.kommentar || '')}</textarea>
     </div>
@@ -455,9 +474,11 @@ function renderRows() {
 }
 $('#rows').addEventListener('input', (e) => {
   const card = e.target.closest('.bcard'), f = e.target.dataset.f;
+  if (card && e.target.dataset.a !== undefined) { state.rows[+card.dataset.i].anl[+e.target.dataset.a].dok = e.target.value; save(); renderSheet(); return; }
   if (!card || !f) return;
   const r = state.rows[+card.dataset.i];
   if (f === 'kommentar') { r.kommentar = e.target.value; save(); return; }
+  if (f === 'dok') { r.dok = e.target.value; save(); renderSheet(); return; }
   r[f] = f === 'betrag' || f === 'kurs' ? (e.target.value === '' ? null : Number(e.target.value)) : f === 'waehrung' ? e.target.value.toUpperCase() : e.target.value;
   r.sicher = true; card.classList.remove('check');
   card.querySelector('.notes').innerHTML = notesHtml(r);
@@ -469,12 +490,34 @@ $('#rows').addEventListener('click', (e) => {
   const r = state.rows[+card.dataset.i];
   if (e.target.matches('[data-report]')) return openReport(r);
   if (e.target.matches('[data-zoom]')) { $('#zoom img').src = thumbs[r.id]; return $('#zoom').showModal(); }
+  if (e.target.matches('[data-aadd]')) { anlTarget = r.id; return $('#anlFile').click(); }
+  if (e.target.matches('[data-adel]')) {
+    const [x] = r.anl.splice(+e.target.dataset.adel, 1); fdel(x.file);
+    save(); renderRows(); renderSheet(); return;
+  }
   if (!e.target.matches('[data-del]')) return;
   delete thumbs[r.id]; saveThumbs();
   state.rows.splice(+card.dataset.i, 1);
-  if (!fileInUse(r.file)) fdel(r.file);
+  (r.anl || []).forEach((x) => fdel(x.file));
+  if (r.file && !fileInUse(r.file)) fdel(r.file);
   save(); renderRows(); renderSheet();
 });
+let anlTarget = null;
+$('#anlFile').onchange = async (e) => {
+  const file = e.target.files[0]; e.target.value = '';
+  const r = state.rows.find((x) => x.id === anlTarget);
+  if (!file || !r) return;
+  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  let pages = 1;
+  if (isPdf) {
+    try { const pdfjs = await loadPdfjs(); pages = (await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise).numPages; }
+    catch (err) { alert('Das PDF konnte nicht gelesen werden (offline?).'); return; }
+  }
+  const key = 'anl:' + uid();
+  await fput(key, file);
+  (r.anl ||= []).push({ id: uid(), file: key, name: file.name, art: isPdf ? 'pdf' : 'foto', pages, dok: 'Sonstiges' });
+  save(); renderRows(); renderSheet();
+};
 $('#zoom').addEventListener('click', () => $('#zoom').close());
 $('#addRow').onclick = () => {
   state.rows.push({ id: uid(), art: 'hand', typ: 'Mietauto', datum: '', betrag: null, waehrung: 'EUR', kurs: 1, hinweis: 'Von Hand', sicher: true });
@@ -760,7 +803,7 @@ $('#print').onclick = () => window.print();
 const rpImg = new Map(), rpDocs = new Map();
 let rpSig = '', rpToken = 0;
 async function rpRender(r) {
-  const k = `${r.file}#${r.art === 'pdf' ? r.seite ?? 0 : 0}`;
+  const k = `${r.file}#${r.page}`;
   if (rpImg.has(k)) return rpImg.get(k);
   const rec = await fget(r.file);
   let url = null;
@@ -769,7 +812,7 @@ async function rpRender(r) {
       if (r.art === 'pdf') {
         let doc = rpDocs.get(r.file);
         if (!doc) { const pdfjs = await loadPdfjs(); doc = await pdfjs.getDocument({ data: new Uint8Array(await new Response(rec.blob).arrayBuffer()) }).promise; rpDocs.set(r.file, doc); }
-        const page = await doc.getPage(Math.min(r.seite ?? 0, doc.numPages - 1) + 1);
+        const page = await doc.getPage(Math.min(r.page, doc.numPages - 1) + 1);
         const vp = page.getViewport({ scale: 900 / page.getViewport({ scale: 1 }).width });
         const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
         await page.render({ canvasContext: c.getContext('2d'), canvas: c, viewport: vp }).promise;
@@ -785,18 +828,17 @@ async function rpRender(r) {
 }
 async function renderReceiptPages() {
   const mount = $('#rcptmount'); if (!mount) return;
-  const items = [], seen = new Set();
-  state.rows.forEach((r, i) => { const k = `${r.file}#${r.art === 'pdf' ? r.seite ?? 0 : 0}`; if (!seen.has(k)) { seen.add(k); items.push({ r, n: i + 1 }); } });
-  const sig = items.map((x) => `${x.n}:${x.r.file}:${x.r.seite ?? 0}`).join('|');
+  const items = pdfItems();
+  const sig = items.map((x) => `${x.n}:${x.dok}:${x.file}:${x.page}`).join('|');
   if (sig === rpSig) return;
   rpSig = sig; const my = ++rpToken;
   mount.innerHTML = '';
-  for (const { r, n } of items) {
-    const url = await rpRender(r);
+  for (const r of items) {
+    const n = r.n, url = await rpRender(r);
     if (my !== rpToken) return;
     const d = document.createElement('div'); d.className = 'sheet rpage';
-    d.innerHTML = url ? `<img src="${url}" alt="Beleg ${n}"><span class="rlabel">Beleg ${n}</span>`
-      : `<div class="rmiss">Beleg ${n}: Original nicht mehr vorhanden.<br>Bitte die Datei neu hinzufügen, sonst fehlt die Seite im PDF.</div>`;
+    d.innerHTML = url ? `<img src="${url}" alt="Beleg ${n}"><span class="rlabel">Beleg ${n} · ${esc(r.dok)}</span>`
+      : `<div class="rmiss">Beleg ${n} (${esc(r.dok)}): Original nicht mehr vorhanden.<br>Bitte die Datei neu hinzufügen, sonst fehlt die Seite im PDF.</div>`;
     mount.appendChild(d);
   }
 }
@@ -839,31 +881,29 @@ async function buildFinalPdf(setStatus) {
     const pg = out.addPage(A4), w = wmm * k * MM, h = hmm * k * MM;
     pg.drawImage(img, { x: 15 * MM, y: A4[1] - 10 * MM - h, width: w, height: h });
   }
-  // Belege in Reihenfolge der Nummern, jede Datei/Seite nur einmal
-  const missing = [], seen = new Set(), done = new Map();
-  for (let i = 0; i < state.rows.length; i++) {
-    const r = state.rows[i], pk = `${r.file}#${r.art === 'pdf' ? r.seite ?? 0 : 0}`;
-    if (seen.has(pk)) continue; seen.add(pk);
-    setStatus(`Füge Beleg ${i + 1} an …`);
-    const rec = await fget(r.file);
-    if (!rec) { missing.push(i + 1); continue; }
+  // Belege und Anlagen in Reihenfolge, jede Seite nur einmal
+  const missing = [], done = new Map(), items = pdfItems();
+  for (const it of items) {
+    setStatus(`Füge Beleg ${it.n} an …`);
+    const rec = await fget(it.file);
+    if (!rec) { if (!missing.includes(it.n)) missing.push(it.n); continue; }
     const buf = await new Response(rec.blob).arrayBuffer();
-    const label = (pg, n) => { const { width, height } = pg.getSize(); const t = `Beleg ${n}`, sz = 9, tw = font.widthOfTextAtSize(t, sz);
+    const label = (pg) => { const { height } = pg.getSize(); const t = `Beleg ${it.n} · ${it.dok}`, sz = 9, tw = font.widthOfTextAtSize(t, sz);
       pg.drawRectangle({ x: 8, y: height - 20, width: tw + 8, height: 14, color: rgb(1, 1, 1), opacity: 0.85 });
       pg.drawText(t, { x: 12, y: height - 16, size: sz, font, color: rgb(0, 0, 0) }); };
     try {
-      if (r.art === 'pdf') {
-        let src = done.get(r.file);
-        if (!src) { src = await PDFDocument.load(buf, { ignoreEncryption: true }); done.set(r.file, src); }
-        const [pg] = await out.copyPages(src, [Math.min(r.seite ?? 0, src.getPageCount() - 1)]);
-        out.addPage(pg); label(pg, i + 1);
+      if (it.art === 'pdf') {
+        let src = done.get(it.file);
+        if (!src) { src = await PDFDocument.load(buf, { ignoreEncryption: true }); done.set(it.file, src); }
+        const [pg] = await out.copyPages(src, [Math.min(it.page, src.getPageCount() - 1)]);
+        out.addPage(pg); label(pg);
       } else {
         const j = await photoJpeg(new File([rec.blob], rec.name, { type: rec.type }));
         const emb = await out.embedJpg(j.bytes), pg = out.addPage(A4), m = 12 * MM;
         const k = Math.min((A4[0] - 2 * m) / j.w, (A4[1] - 2 * m) / j.h);
-        pg.drawImage(emb, { x: (A4[0] - j.w * k) / 2, y: A4[1] - m - j.h * k, width: j.w * k, height: j.h * k }); label(pg, i + 1);
+        pg.drawImage(emb, { x: (A4[0] - j.w * k) / 2, y: A4[1] - m - j.h * k, width: j.w * k, height: j.h * k }); label(pg);
       }
-    } catch (err) { console.warn('Beleg nicht anfügbar', err); missing.push(i + 1); }
+    } catch (err) { console.warn('Beleg nicht anfügbar', err); if (!missing.includes(it.n)) missing.push(it.n); }
   }
   out.setTitle('Reisekostenabrechnung'); out.setCreator('RKA-Tool');
   return { bytes: await out.save(), missing };
@@ -903,7 +943,7 @@ function applyTrip(raw) {
   const trip = cleanTrip(raw);
   if (!Object.keys(trip).length) { alert('In dieser Datei bzw. diesem Link stehen keine Reisedaten.'); return false; }
   if (state.rows.length && confirm(`Es sind noch ${state.rows.length} Beleg(e) der bisherigen Reise vorhanden.\nOK = Belege entfernen, Abbrechen = behalten`)) {
-    state.rows.forEach((r) => fdel(r.file)); state.rows = []; state.t.erl = ''; state.t.mit = '';
+    state.rows.forEach((r) => { if (r.file) fdel(r.file); (r.anl || []).forEach((x) => fdel(x.file)); }); state.rows = []; state.t.erl = ''; state.t.mit = '';
     Object.keys(thumbs).forEach((k) => delete thumbs[k]); saveThumbs();
   }
   TRIP_KEYS.forEach((k) => { state.t[k] = trip[k] || ''; });
