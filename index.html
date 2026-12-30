@@ -130,6 +130,8 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
 
 .teil{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.teil label{margin:0}.teil input{width:80px}
 
+.page2 .sign{display:flex;gap:calc(60*var(--u));margin-top:calc(150*var(--u));font-size:calc(24*var(--u))}.page2 .sign>div{flex:1}.page2 .sline{border-bottom:1px solid #000;margin-bottom:calc(8*var(--u));height:calc(200*var(--u))}
+
 </style>
 </head>
 <body>
@@ -200,7 +202,7 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
     <h2>4 · Erläuterung</h2>
     <p class="hint">Freitext, wird als zweite Seite angehängt. Zum Beispiel warum ein Mietwagen nötig war.</p>
     <textarea id="erl" data-t="erl" placeholder="Erläuterung zur RKA …"></textarea>
-    <p class="hint">Die Kommentare der Belege und anteilige Abrechnungen werden automatisch unten angehängt, mit Beleg-Nummer.</p>
+    <p class="hint">Kommentare der Belege (auch anteilige Abrechnungen) erscheinen unten automatisch mit Beleg-Nummer. Du kannst alles frei ändern.</p>
     <!-- Später: Button "Entwurf mit KI" hier einhängen -->
   </section>
 
@@ -211,7 +213,7 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
       <div class="btns"><button class="btn primary" id="dlPdf">Fertiges PDF herunterladen (mit Belegen)</button><button class="btn" id="print">Nur Formular drucken</button></div>
       <p class="hint" style="margin-top:8px" id="dlStatus">Formular, Erläuterung und alle Belege in einer Datei. Das PDF entsteht in deinem Browser, nichts wird hochgeladen.</p>
     </div>
-    <div class="sheetwrap"><div id="sheetmount"></div><div id="rcptmount" class="no-print"></div></div>
+    <div class="sheetwrap"><div id="sheetmount"></div><div id="rcptmount" class="no-print"></div><div id="erlmount"></div></div>
   </section>
 </div>
 <dialog id="rep" class="no-print">
@@ -447,7 +449,7 @@ function notesHtml(r) {
   }
   if (isPartial(r)) {
     n.push(note('edit', `<b>Anteilig:</b> ${r.tn} von ${r.td} → ${money(share(r))} € von ${money(r.betrag)} ${esc(r.waehrung || 'EUR')} werden abgerechnet.`));
-    if (!(r.kommentar || '').trim()) n.push(note('warn', 'Bitte unten kurz begründen, warum nur ein Teil abgerechnet wird. Der Kommentar kommt in die Erläuterung.'));
+    if (!komOnly(r)) n.push(note('warn', 'Bitte unten kurz begründen, warum nur ein Teil abgerechnet wird. Der Kommentar kommt in die Erläuterung.'));
   } else if (Number(r.tn) > 0 && Number(r.td) > 0) n.push(note('warn', 'Anteil ungültig: der Teil muss kleiner sein als das Ganze. Es wird der volle Betrag abgerechnet.'));
   if (r.quelle) n.push(note('info', `Datei: ${esc(r.quelle)}`));
   n.push(note('info', `Falsch erkannt? <button class="link" data-report>Melden</button>`));
@@ -477,7 +479,7 @@ function cardHtml(r, i) {
       <div class="anl"><label>Weitere Dokumente zu diesem Beleg (kommen im PDF direkt dahinter)</label>
         ${(r.anl || []).map((x, j) => `<div class="arow"><select data-a="${j}">${dokOpts(x.dok)}</select><span>${esc(x.name)}${x.pages > 1 ? ` (${x.pages} S.)` : ''}</span><button class="del" data-adel="${j}" aria-label="Dokument entfernen" title="Entfernen">×</button></div>`).join('')}
         <button class="btn small" data-aadd>+ Dokument anhängen</button></div>
-      <label>Kommentar (steht am Ende der Erläuterung, mit Bezug auf diesen Beleg)</label>
+      <label>Kommentar (wird automatisch mit Beleg-Nummer in die Erläuterung übernommen)</label>
       <textarea data-f="kommentar" rows="2" placeholder="z. B. Mietwagen 10 Tage gemietet, Maßnahme nur 7 Tage">${esc(r.kommentar || '')}</textarea>
     </div>
   </div>`;
@@ -682,7 +684,7 @@ function warnings() {
     if (r.betrag == null) w.push(`Beleg ${i + 1}: Betrag fehlt`);
     if ((r.waehrung || 'EUR') !== 'EUR' && !(Number(r.kurs) > 0 && Number(r.kurs) !== 1)) w.push(`Beleg ${i + 1}: Wechselkurs für ${r.waehrung} prüfen`);
     if (!r.datum) w.push(`Beleg ${i + 1}: Datum fehlt`);
-    if (isPartial(r) && !(r.kommentar || '').trim()) w.push(`Beleg ${i + 1}: Anteilige Abrechnung bitte im Kommentar begründen`);
+    if (isPartial(r) && !komOnly(r)) w.push(`Beleg ${i + 1}: Anteilige Abrechnung bitte im Kommentar begründen`);
   });
   if (state.rows.length > MAXROWS) w.push(`Das Formular hat ${MAXROWS} Zeilen, du hast ${state.rows.length} Belege`);
   return w;
@@ -696,19 +698,45 @@ const G = (cols, cells, cls = '') => `<div class="g ${cls}" style="grid-template
 const C = (txt = '', cls = '') => `<div class="c ${cls}">${txt}</div>`;
 const TOT = (v, bold = true) => `<div class="tot c bl r ${bold ? 'bd' : ''}">${v}</div><span class="eur">EUR</span>`;
 
-// Freitext + automatisch die Beleg-Kommentare (mit Bezug) und Anteile am Ende
-function erlFull() {
+// Automatische Texte stehen direkt in den Textfeldern und bleiben dort frei bearbeitbar.
+// Solange der Nutzer den automatischen Teil nicht selbst geändert hat, wird er mitgeführt.
+const autoKom = (r) => (isPartial(r) ? `Anteilig abgerechnet: ${r.tn} von ${r.td} (${money(share(r))} von ${money(r.betrag)} ${r.waehrung || 'EUR'}).` : '');
+const komOnly = (r) => (r.kommentar || '').replace(r.autoK || '', '').trim(); // Kommentar ohne den Automatiktext
+function belegBlock() {
   const lines = [];
   state.rows.forEach((r, i) => {
-    const kom = (r.kommentar || '').trim(), parts = [];
-    if (isPartial(r)) parts.push(`Anteilig abgerechnet: ${r.tn} von ${r.td} (${money(share(r))} von ${money(r.betrag)} ${r.waehrung || 'EUR'}).`);
-    if (kom) parts.push(kom);
-    if (parts.length) lines.push(`Beleg ${i + 1} (${r.typ}${r.datum ? ', ' + fmtDate(r.datum) : ''}): ${parts.join(' ')}`);
+    const k = (r.kommentar || '').trim();
+    if (k) lines.push(`Beleg ${i + 1} (${r.typ}${r.datum ? ', ' + fmtDate(r.datum) : ''}): ${k}`);
   });
-  const free = (state.t.erl || '').trim();
-  return [free, lines.length ? 'Anmerkungen zu den Belegen:\n' + lines.join('\n') : ''].filter(Boolean).join('\n\n');
+  return lines.length ? 'Anmerkungen zu den Belegen:\n' + lines.join('\n') : '';
 }
+function syncAuto() {
+  let changed = false;
+  state.rows.forEach((r, i) => {
+    const nu = autoKom(r), old = r.autoK || '';
+    if (nu === old) return;
+    let k = r.kommentar || '';
+    if (old && k.startsWith(old)) k = (nu + k.slice(old.length)).trim();
+    else if (!old) k = (nu + (k ? ' ' + k : '')).trim();
+    else { r.autoK = nu; changed = true; return; } // vom Nutzer umgeschrieben: nicht mehr anfassen
+    r.kommentar = k; r.autoK = nu; changed = true;
+    const ta = document.querySelector(`#rows .bcard[data-i="${i}"] [data-f=kommentar]`);
+    if (ta) ta.value = k;
+  });
+  const nu = belegBlock(), old = state.t.erlAuto || '';
+  if (nu !== old) {
+    let erl = state.t.erl || '';
+    if (old && erl.includes(old)) erl = erl.replace(old, nu);
+    else if (!old && nu) erl = erl.trim() + (erl.trim() ? '\n\n' : '') + nu;
+    erl = erl.replace(/\n{3,}/g, '\n\n').trim();
+    if (erl !== (state.t.erl || '')) { state.t.erl = erl; const el = document.querySelector('#erl'); if (el) el.value = erl; }
+    state.t.erlAuto = nu; changed = true;
+  }
+  if (changed) save();
+}
+const erlFull = () => (state.t.erl || '').trim();
 function renderSheet() {
+  syncAuto();
   const p = state.p, t = state.t, rows = state.rows;
   const year = (t.rbD || t.dbD || today()).slice(0, 4);
   const abr = fmtDate(t.datum || today());
@@ -817,8 +845,9 @@ function renderSheet() {
     ${body}
     ${fbox}
   </div></div>
-  ${erl ? `<div class="sheet page2"><div class="f"><h3>Erläuterung zur RKA</h3><div class="txt">${esc(erl)}</div><div class="txt" style="margin-top:${U(40)}">${esc(abr)}</div></div></div>` : ''}`;
-
+  `;
+  $('#erlmount').innerHTML = erl ? `<div class="sheet page2"><div class="f"><h3>Erläuterung zur RKA</h3><div class="txt">${esc(erl)}</div>
+    <div class="sign"><div><div class="sline"></div>Datum: ${esc(abr)}</div><div><div class="sline"></div>Unterschrift</div></div></div></div>` : '';
   renderReceiptPages();
   const w = warnings(), box = $('#warn');
   box.hidden = !w.length;
@@ -899,15 +928,15 @@ async function buildFinalPdf(setStatus) {
   const { PDFDocument, StandardFonts, rgb } = await loadScript('pdflib', 'PDFLib');
   const out = await PDFDocument.create();
   const A4 = [210 * MM, 297 * MM], font = await out.embedFont(StandardFonts.HelveticaBold);
-  const sheets = [...document.querySelectorAll('#sheetmount .sheet')];
-  for (let i = 0; i < sheets.length; i++) {
-    setStatus(i ? 'Erstelle Erläuterungsseite …' : 'Erstelle Formular …');
-    const { canvas, wmm, hmm } = await sheetImage(sheets[i]);
+  const addSheet = async (el, msg) => {
+    setStatus(msg);
+    const { canvas, wmm, hmm } = await sheetImage(el);
     const maxW = 180, maxH = 277, k = Math.min(1, maxW / wmm, maxH / hmm);
     const img = await out.embedPng(await new Promise((r) => canvas.toBlob(r, 'image/png')).then((b) => b.arrayBuffer()));
     const pg = out.addPage(A4), w = wmm * k * MM, h = hmm * k * MM;
     pg.drawImage(img, { x: 15 * MM, y: A4[1] - 10 * MM - h, width: w, height: h });
-  }
+  };
+  await addSheet(document.querySelector('#sheetmount .sheet'), 'Erstelle Formular …');
   // Belege und Anlagen in Reihenfolge, jede Seite nur einmal
   const missing = [], done = new Map(), items = pdfItems();
   for (const it of items) {
@@ -932,6 +961,8 @@ async function buildFinalPdf(setStatus) {
       }
     } catch (err) { console.warn('Beleg nicht anfügbar', err); if (!missing.includes(it.n)) missing.push(it.n); }
   }
+  const erlEl = document.querySelector('#erlmount .sheet');
+  if (erlEl) await addSheet(erlEl, 'Erstelle Erläuterungsseite …'); // ganz am Ende, zum Unterschreiben
   out.setTitle('Reisekostenabrechnung'); out.setCreator('RKA-Tool');
   return { bytes: await out.save(), missing };
 }
@@ -970,7 +1001,7 @@ function applyTrip(raw) {
   const trip = cleanTrip(raw);
   if (!Object.keys(trip).length) { alert('In dieser Datei bzw. diesem Link stehen keine Reisedaten.'); return false; }
   if (state.rows.length && confirm(`Es sind noch ${state.rows.length} Beleg(e) der bisherigen Reise vorhanden.\nOK = Belege entfernen, Abbrechen = behalten`)) {
-    state.rows.forEach((r) => { if (r.file) fdel(r.file); (r.anl || []).forEach((x) => fdel(x.file)); }); state.rows = []; state.t.erl = ''; state.t.mit = '';
+    state.rows.forEach((r) => { if (r.file) fdel(r.file); (r.anl || []).forEach((x) => fdel(x.file)); }); state.rows = []; state.t.erl = ''; state.t.erlAuto = ''; state.t.mit = '';
     Object.keys(thumbs).forEach((k) => delete thumbs[k]); saveThumbs();
   }
   TRIP_KEYS.forEach((k) => { state.t[k] = trip[k] || ''; });
