@@ -214,7 +214,12 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
     </div>
     <div class="sheetwrap"><div id="sheetmount"></div><div id="rcptmount" class="no-print"></div><div id="erlmount"></div></div>
     <div class="no-print dlbox">
-      <div class="btns"><button class="btn primary" id="dlPdf">Fertiges PDF herunterladen (mit Belegen)</button></div>
+      <p class="hint"><b>So geht's:</b> Prüfe oben Formular, Belege und Erläuterung. Waren Belege unsicher oder von dir korrigiert, melde sie zuerst (Schritt 1, hilft der Erkennung). Danach lädst du das fertige PDF herunter (Schritt 2), druckst es aus und unterschreibst.</p>
+      <div id="repStep" hidden>
+        <div class="btns"><button class="btn" id="repOpen">1 · Erkennung melden</button></div>
+        <p class="hint" id="repHint"></p>
+      </div>
+      <div class="btns"><button class="btn primary" id="dlPdf">2 · Fertiges PDF herunterladen (mit Belegen)</button></div>
       <p class="hint" style="margin-top:8px" id="dlStatus">Formular, Belege und Erläuterung in einer Datei. Das PDF entsteht in deinem Browser, nichts wird hochgeladen.</p>
     </div>
   </section>
@@ -227,7 +232,6 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
   <div class="btns">
     <button class="btn primary" id="repCopy">Text kopieren</button>
     <button class="btn" id="repMail" hidden>Mail öffnen</button>
-    <button class="btn primary" id="repGo" hidden>PDF herunterladen</button>
     <button class="btn" id="repClose">Schließen</button>
   </div>
   <div class="status" id="repStatus"></div>
@@ -649,9 +653,9 @@ async function pageText(r) {
   const t = (pageCache[r.file] || [])[r.seite ?? 0];
   return t == null ? null : maskText(t).trim().slice(0, 3500);
 }
-let repGo = null;
-async function openReportFor(entries, intro, onGo) {
-  repGo = onGo || null;
+let repGate = false;
+async function openReportFor(entries, intro) {
+  repGate = !!intro;
   const o = (r) => r.orig || r;
   const parts = ['RKA: Erkennung melden', `${entries.length} Beleg(e)`, ''];
   for (const { r, i } of entries) {
@@ -661,19 +665,17 @@ async function openReportFor(entries, intro, onGo) {
       `Richtig wäre (vom Nutzer eingetragen): Typ ${r.typ}, Betrag ${r.betrag ?? '___'}, Datum ${r.datum || '___'}`,
       txt == null ? '(Beleg-Text nicht verfügbar)' : `--- Text der Beleg-Seite ---\n${txt}`, '');
   }
-  $('#repIntro').textContent = intro ? `Bei ${entries.length} Beleg(en) war die Erkennung unsicher oder du hast Werte korrigiert. Bitte kopiere den Text und schick ihn ab, damit die Erkennung besser wird. Danach lädst du das PDF herunter.` : '';
+  $('#repIntro').textContent = intro ? `Bei ${entries.length} Beleg(en) war die Erkennung unsicher oder du hast Werte korrigiert. Bitte kopiere den Text und schick ihn ab, damit die Erkennung besser wird. Danach wird der Download freigeschaltet.` : '';
   $('#repIntro').hidden = !intro;
   $('#repText').value = parts.join('\n').slice(0, 40000);
   $('#repStatus').textContent = '';
   $('#repMail').hidden = !KONTAKT.mail;
-  $('#repGo').hidden = !onGo;
-  $('#repClose').textContent = onGo ? 'Abbrechen' : 'Schließen';
   $('#rep').showModal();
 }
 const openReport = (r) => openReportFor([{ r, i: state.rows.indexOf(r) }], false);
-$('#repGo').onclick = () => { $('#rep').close(); const go = repGo; repGo = null; if (go) go(); };
 $('#repClose').onclick = () => $('#rep').close();
 $('#repCopy').onclick = async () => {
+  if (repGate) { reportedSig = reportSig(); updateGate(); }
   try { await navigator.clipboard.writeText($('#repText').value); $('#repStatus').textContent = 'Kopiert. Jetzt an den Ansprechpartner schicken.'; }
   catch { $('#repText').select(); $('#repStatus').textContent = 'Bitte den markierten Text von Hand kopieren.'; }
 };
@@ -882,6 +884,7 @@ function renderSheet() {
   $('#erlmount').innerHTML = erl ? `<div class="sheet page2"><div class="f"><h3>Erläuterung zur RKA</h3><div class="txt">${esc(erl)}</div>
     <div class="sign"><div><div class="sline"></div>Datum: ${esc(abr)}</div><div><div class="sline"></div>Unterschrift</div></div></div></div>` : '';
   renderReceiptPages();
+  updateGate();
   const w = warnings(), box = $('#warn');
   box.hidden = !w.length;
   box.innerHTML = w.length ? `Noch offen:<ul>${w.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
@@ -1000,7 +1003,7 @@ async function buildFinalPdf(setStatus) {
 }
 async function startDownload() {
   const btn = $('#dlPdf'), st = $('#dlStatus');
-  btn.disabled = true; st.textContent = 'Starte …';
+  btn.disabled = true; st.dataset.busy = '1'; st.textContent = 'Starte …';
   try {
     const { bytes, missing } = await buildFinalPdf((s) => { st.textContent = s; });
     const name = ((state.p.name || 'RKA') + '_' + (state.t.zweck || 'Reise')).replace(/[^\wäöüÄÖÜß.-]+/g, '_').slice(0, 80);
@@ -1009,11 +1012,22 @@ async function startDownload() {
     a.download = `RKA_${name}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     const rep = reportable();
     st.textContent = missing.length ? `PDF erstellt, aber Beleg ${missing.join(', ')} fehlt noch (Original nicht mehr vorhanden). Bitte neu hinzufügen und nochmal erstellen.` : 'PDF heruntergeladen.';
-  } catch (err) { console.error(err); st.textContent = 'Fehler: ' + err.message; btn.disabled = false; return; }
-  btn.disabled = false;
+  } catch (err) { console.error(err); st.textContent = 'Fehler: ' + err.message; delete st.dataset.busy; updateGate(); return; }
+  delete st.dataset.busy; updateGate();
 }
-// Erst die gesammelte Meldung zeigen (falls nötig), dann das PDF herunterladen
-$('#dlPdf').onclick = () => { const rep = reportable(); return rep.length ? openReportFor(rep, true, startDownload) : startDownload(); };
+// Meldung zuerst: Der Download wird freigeschaltet, sobald der Meldetext kopiert (oder per Mail geöffnet) wurde.
+let reportedSig = '';
+const reportSig = () => JSON.stringify(reportable().map(({ r, i }) => [i, r.file, r.seite, r.typ, r.betrag, r.datum]));
+function updateGate() {
+  const rep = reportable(), locked = rep.length > 0 && reportedSig !== reportSig();
+  $('#repStep').hidden = !rep.length;
+  $('#repHint').textContent = reportedSig === reportSig() && rep.length ? 'Danke, gemeldet. Der Download ist freigeschaltet.' : `Bei ${rep.length} Beleg(en) war die Erkennung unsicher oder du hast Werte korrigiert. Bitte zuerst melden, danach wird der Download freigeschaltet.`;
+  const b = $('#dlPdf'); if (!b) return;
+  if (!$('#dlStatus').dataset.busy) b.disabled = locked;
+  b.title = locked ? 'Erst die Erkennung melden' : '';
+}
+$('#repOpen').onclick = () => openReportFor(reportable(), true);
+$('#dlPdf').onclick = startDownload;
 
 
 // ---- Reisedaten importieren (Datei oder Link vom Trainer) ---------------------
