@@ -200,8 +200,8 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
     <div class="no-print">
       <h2>5 · Vorschau</h2>
       <div class="warnings" id="warn" hidden></div>
-      <div class="btns"><button class="btn primary" id="print">Als PDF speichern / drucken</button></div>
-      <p class="hint" style="margin-top:8px">Im Druckdialog „Als PDF speichern“ wählen. Die Belege hängst du danach an das PDF an.</p>
+      <div class="btns"><button class="btn primary" id="dlPdf">Fertiges PDF herunterladen (mit Belegen)</button><button class="btn" id="print">Nur Formular drucken</button></div>
+      <p class="hint" style="margin-top:8px" id="dlStatus">Formular, Erläuterung und alle Belege in einer Datei. Das PDF entsteht in deinem Browser, nichts wird hochgeladen.</p>
     </div>
     <div class="sheetwrap"><div id="sheetmount"></div></div>
   </section>
@@ -379,6 +379,17 @@ $('#importP').onchange = async (e) => {
   e.target.value = '';
 };
 
+// ---- Original-Belege nur lokal im Browser (IndexedDB), nötig für das fertige PDF
+const fdb = () => new Promise((res, rej) => { const q = indexedDB.open('rka-files', 1); q.onupgradeneeded = () => q.result.createObjectStore('f'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+async function fop(mode, fn) {
+  try { const d = await fdb(); return await new Promise((res, rej) => { const tx = d.transaction('f', mode); const rq = fn(tx.objectStore('f')); tx.oncomplete = () => res(rq && rq.result); tx.onerror = () => rej(tx.error); }); }
+  catch (e) { console.warn('Dateispeicher nicht verfügbar', e); return undefined; }
+}
+const fput = async (k, file) => fop('readwrite', (s) => s.put({ name: file.name, type: file.type, buf: null, blob: file }, k));
+const fget = (k) => fop('readonly', (s) => s.get(k));
+const fdel = (k) => fop('readwrite', (s) => s.delete(k));
+const fileInUse = (k) => state.rows.some((r) => r.file === k);
+
 // ---- Belege: Karten mit Vorschau und Kommentaren am Rand (nur Bildschirm, kommt nie ins PDF)
 const THKEY = 'rka.thumbs.v1';
 const thumbs = store.get(THKEY) || {}; // Beleg-ID -> kleines Vorschaubild, bleibt auf diesem Gerät
@@ -459,6 +470,7 @@ $('#rows').addEventListener('click', (e) => {
   if (!e.target.matches('[data-del]')) return;
   delete thumbs[r.id]; saveThumbs();
   state.rows.splice(+card.dataset.i, 1);
+  if (!fileInUse(r.file)) fdel(r.file);
   save(); renderRows(); renderSheet();
 });
 $('#zoom').addEventListener('click', () => $('#zoom').close());
@@ -542,6 +554,7 @@ async function addFiles(files) {
       console.error(err);
       rows = [manualRow(file, 'pdf-fehler', 'PDF nicht lesbar')];
     }
+    await fput(key, file);
     for (const r of rows) {
       r.id = uid(); r.file = key; r.kurs ??= 1;
       r.orig = { typ: r.typ, betrag: r.betrag, datum: r.datum };
@@ -628,7 +641,7 @@ function renderSheet() {
   const n = Math.max(MAXROWS, rows.length);
 
   // Kopf
-  const dtRow = (lbl, d, tm, dd, dtm) => G([236, 70, 120, 63, 78, 241, 140, 85, 40, 125, 97], [
+  const dtRow = (lbl, d, tm, dd, dtm) => G([236, 70, 120, 73, 78, 241, 140, 100, 40, 110, 87], [
     C(lbl), C('Datum'), C(esc(fmtDate(d)), 'gr'), C('Uhrzeit'), C(esc(tm || ''), 'gr m'),
     C('...der Maßnahme:'), C('Datum:'), C(esc(fmtShort(dd)), 'bd r'), C(''), C('Uhrzeit'), C(esc(dtm || ''), 'bd')]);
   const kopf = `<div class="kopf">
@@ -736,6 +749,87 @@ function renderSheet() {
 }
 $('#print').onclick = () => window.print();
 
+// ---- Fertiges PDF: Formular + Erläuterung + Belege (alles im Browser, nichts wird hochgeladen)
+const LIBS = { pdflib: 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js', h2c: 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js' };
+const libP = {};
+const loadScript = (k, global) => (libP[k] ??= new Promise((res, rej) => {
+  if (window[global]) return res(window[global]);
+  const s = document.createElement('script'); s.src = LIBS[k];
+  s.onload = () => res(window[global]); s.onerror = () => { delete libP[k]; rej(new Error('Bibliothek konnte nicht geladen werden (Internet?)')); };
+  document.head.appendChild(s);
+}));
+const MM = 72 / 25.4; // PDF-Punkte pro mm
+async function sheetImage(el) {
+  const h2c = await loadScript('h2c', 'html2canvas');
+  const scale = 4;
+  const canvas = await h2c(el, { scale, backgroundColor: '#ffffff', logging: false, useCORS: true,
+    onclone: (doc, c) => { c.style.zoom = '1'; c.style.border = '0'; c.style.margin = '0'; c.style.padding = '0'; c.style.width = 'auto'; } });
+  return { canvas, wmm: canvas.width / scale * 25.4 / 96, hmm: canvas.height / scale * 25.4 / 96 };
+}
+async function photoJpeg(file) {
+  const bmp = await createImageBitmap(file);
+  const s = Math.min(1, 2400 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+  return { bytes: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height };
+}
+async function buildFinalPdf(setStatus) {
+  const { PDFDocument, StandardFonts, rgb } = await loadScript('pdflib', 'PDFLib');
+  const out = await PDFDocument.create();
+  const A4 = [210 * MM, 297 * MM], font = await out.embedFont(StandardFonts.HelveticaBold);
+  const sheets = [...document.querySelectorAll('#sheetmount .sheet')];
+  for (let i = 0; i < sheets.length; i++) {
+    setStatus(i ? 'Erstelle Erläuterungsseite …' : 'Erstelle Formular …');
+    const { canvas, wmm, hmm } = await sheetImage(sheets[i]);
+    const maxW = 180, maxH = 277, k = Math.min(1, maxW / wmm, maxH / hmm);
+    const img = await out.embedPng(await new Promise((r) => canvas.toBlob(r, 'image/png')).then((b) => b.arrayBuffer()));
+    const pg = out.addPage(A4), w = wmm * k * MM, h = hmm * k * MM;
+    pg.drawImage(img, { x: 15 * MM, y: A4[1] - 10 * MM - h, width: w, height: h });
+  }
+  // Belege in Reihenfolge der Nummern, jede Datei/Seite nur einmal
+  const missing = [], seen = new Set(), done = new Map();
+  for (let i = 0; i < state.rows.length; i++) {
+    const r = state.rows[i], pk = `${r.file}#${r.art === 'pdf' ? r.seite ?? 0 : 0}`;
+    if (seen.has(pk)) continue; seen.add(pk);
+    setStatus(`Füge Beleg ${i + 1} an …`);
+    const rec = await fget(r.file);
+    if (!rec) { missing.push(i + 1); continue; }
+    const buf = await new Response(rec.blob).arrayBuffer();
+    const label = (pg, n) => { const { width, height } = pg.getSize(); const t = `Beleg ${n}`, sz = 9, tw = font.widthOfTextAtSize(t, sz);
+      pg.drawRectangle({ x: 8, y: height - 20, width: tw + 8, height: 14, color: rgb(1, 1, 1), opacity: 0.85 });
+      pg.drawText(t, { x: 12, y: height - 16, size: sz, font, color: rgb(0, 0, 0) }); };
+    try {
+      if (r.art === 'pdf') {
+        let src = done.get(r.file);
+        if (!src) { src = await PDFDocument.load(buf, { ignoreEncryption: true }); done.set(r.file, src); }
+        const [pg] = await out.copyPages(src, [Math.min(r.seite ?? 0, src.getPageCount() - 1)]);
+        out.addPage(pg); label(pg, i + 1);
+      } else {
+        const j = await photoJpeg(new File([rec.blob], rec.name, { type: rec.type }));
+        const emb = await out.embedJpg(j.bytes), pg = out.addPage(A4), m = 12 * MM;
+        const k = Math.min((A4[0] - 2 * m) / j.w, (A4[1] - 2 * m) / j.h);
+        pg.drawImage(emb, { x: (A4[0] - j.w * k) / 2, y: A4[1] - m - j.h * k, width: j.w * k, height: j.h * k }); label(pg, i + 1);
+      }
+    } catch (err) { console.warn('Beleg nicht anfügbar', err); missing.push(i + 1); }
+  }
+  out.setTitle('Reisekostenabrechnung'); out.setCreator('RKA-Tool');
+  return { bytes: await out.save(), missing };
+}
+$('#dlPdf').onclick = async () => {
+  const btn = $('#dlPdf'), st = $('#dlStatus');
+  btn.disabled = true; st.textContent = 'Starte …';
+  try {
+    const { bytes, missing } = await buildFinalPdf((s) => { st.textContent = s; });
+    const name = ((state.p.name || 'RKA') + '_' + (state.t.zweck || 'Reise')).replace(/[^\wäöüÄÖÜß.-]+/g, '_').slice(0, 80);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    a.download = `RKA_${name}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    st.textContent = missing.length ? `PDF erstellt, aber Beleg ${missing.join(', ')} fehlt noch (Original nicht mehr vorhanden). Bitte neu hinzufügen und nochmal erstellen.` : 'PDF heruntergeladen.';
+  } catch (err) { console.error(err); st.textContent = 'Fehler: ' + err.message; }
+  btn.disabled = false;
+};
+
 
 // ---- Reisedaten importieren (Datei oder Link vom Trainer) ---------------------
 const TRIP_KEYS = ['von', 'nach', 'zweck', 'rbD', 'rbT', 'reD', 'reT', 'dbD', 'dbT', 'deD', 'deT', ...MEAL_KEYS];
@@ -757,7 +851,7 @@ function applyTrip(raw) {
   const trip = cleanTrip(raw);
   if (!Object.keys(trip).length) { alert('In dieser Datei bzw. diesem Link stehen keine Reisedaten.'); return false; }
   if (state.rows.length && confirm(`Es sind noch ${state.rows.length} Beleg(e) der bisherigen Reise vorhanden.\nOK = Belege entfernen, Abbrechen = behalten`)) {
-    state.rows = []; state.t.erl = ''; state.t.mit = '';
+    state.rows.forEach((r) => fdel(r.file)); state.rows = []; state.t.erl = ''; state.t.mit = '';
     Object.keys(thumbs).forEach((k) => delete thumbs[k]); saveThumbs();
   }
   TRIP_KEYS.forEach((k) => { state.t[k] = trip[k] || ''; });
