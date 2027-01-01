@@ -188,7 +188,7 @@ dialog#rep textarea{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;min-hei
 
   <section class="card no-print">
     <h2>3 · Belege</h2>
-    <p class="hint">PDFs von Flug, Bahn und Mietwagen werden automatisch gelesen. Bei Fotos und Scans trägst du Betrag und Datum selbst ein (Texterkennung folgt).</p>
+    <p class="hint">PDFs von Flug, Bahn und Mietwagen werden automatisch gelesen. Bei Fotos liest eine Texterkennung im Browser Betrag und Datum, das ist nur ein Vorschlag, den du prüfst. Beim ersten Foto wird sie einmalig geladen (ein paar MB).</p>
     <div class="drop" id="drop" tabindex="0" role="button">
       <strong>Belege hier ablegen oder tippen zum Auswählen</strong><br>PDF oder Foto, mehrere gleichzeitig möglich
     </div>
@@ -507,13 +507,19 @@ const note = (kind, html) => `<div class="note ${kind}">${html}</div>`;
 function notesHtml(r) {
   const o = r.orig || {}, n = [];
   if (r.art === 'hand') n.push(note('info', 'Von Hand angelegt.'));
-  if (r.art === 'foto') n.push(r.sicher === false
-    ? note('warn', '<b>Foto:</b> Texterkennung folgt. Bitte Verkehrsmittel, Betrag und Datum von Hand eintragen.')
-    : note('info', 'Foto: Werte von Hand eingetragen.'));
+  if (r.art === 'foto') {
+    if (r.ocr && r.regel) n.push(r.sicher === false
+      ? note('warn', '<b>Aus dem Foto gelesen.</b> Die Texterkennung macht Fehler, vor allem bei Ziffern. Bitte Betrag und Datum mit dem Foto vergleichen, bei Bedarf korrigieren und bestätigen. <button class="link" data-confirm>Stimmt so, bestätigen</button>')
+      : note('ok', 'Foto-Werte bestätigt.'));
+    else if (r.ocr) n.push(note('warn', '<b>Auf dem Foto wurde nichts Brauchbares gelesen.</b> Bitte Verkehrsmittel, Betrag und Datum von Hand eintragen. Hilft ein schärferes, gerade fotografiertes Bild mit gutem Licht?'));
+    else n.push(r.sicher === false
+      ? note('warn', `<b>Foto:</b> ${r.ocrFehler ? 'Die Texterkennung konnte nicht geladen werden (offline?). ' : ''}Bitte Verkehrsmittel, Betrag und Datum von Hand eintragen.`)
+      : note('info', 'Foto: Werte von Hand eingetragen.'));
+  }
   if (r.art === 'pdf-fehler') n.push(note('warn', 'Das PDF konnte nicht gelesen werden (offline?). Bitte von Hand eintragen.'));
   if (r.art === 'pdf' && !r.regel) n.push(note('warn', '<b>Nicht erkannt.</b> Bitte von Hand eintragen und den Beleg melden, damit die Erkennung besser wird.'));
   if (r.regel) {
-    n.push(r.guess ? (r.sicher === false
+    n.push(r.guess && r.ocr ? note('info', 'Für diesen Beleg gibt es keine Regel. Betrag und Datum wurden aus dem Fototext geraten.') : r.guess ? (r.sicher === false
       ? note('warn', '<b>Nur eine Vermutung.</b> Für diesen Beleg gibt es noch keine Regel. Betrag und Datum wurden aus dem Text geraten. Bitte mit dem Beleg vergleichen, bei Bedarf korrigieren und bestätigen. <button class="link" data-confirm>Stimmt so, bestätigen</button>')
       : note('ok', 'Vermutung bestätigt.'))
       : note('ok', `Erkannt mit Regel „${esc(r.regel)}“`));
@@ -527,7 +533,7 @@ function notesHtml(r) {
       n.push(note('datum', `<b>Datum ${esc(fmtDate(o.datum))}</b> gefunden als „${esc(r.fund.datum)}“${geaendert ? `<br>✎ von Hand geändert auf <b>${esc(fmtDate(r.datum))}</b>` : ''}`));
     } else n.push(note('warn', 'Kein Datum gefunden.'));
     if (thumbs[r.id]) n.push(note('info', 'Markierung im Beleg: gelb = Betrag, blau = Datum'));
-    if (r.sicher === false && !r.guess) n.push(note('warn', '<b>Bitte prüfen:</b> Anbieter nicht genau bekannt, Betrag und Datum stammen aus der allgemeinen Suche. <button class="link" data-confirm>Stimmt so, bestätigen</button>'));
+    if (r.sicher === false && !r.guess && !r.ocr) n.push(note('warn', '<b>Bitte prüfen:</b> Anbieter nicht genau bekannt, Betrag und Datum stammen aus der allgemeinen Suche. <button class="link" data-confirm>Stimmt so, bestätigen</button>'));
   }
   if (isPartial(r)) {
     n.push(note('edit', `<b>Anteilig:</b> ${r.tn} von ${r.td} → ${money(share(r))} € von ${money(r.betrag)} ${esc(r.waehrung || 'EUR')} werden abgerechnet.`));
@@ -687,6 +693,80 @@ async function imageThumb(file) {
   } catch { return null; } finally { URL.revokeObjectURL(url); }
 }
 
+
+// ---- Foto-Texterkennung (Tesseract.js, läuft im Browser; Fotos werden nicht hochgeladen) ----
+const TESS_JS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+const TESS_LANG = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/deu@1.0.0/4.0.0_best_int';
+let tessPromise = null, tessWorker = null, tessLog = () => {};
+const loadTessScript = (src) => new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('Skript nicht ladbar')); document.head.appendChild(el); });
+function getOcr() {
+  tessPromise ||= (async () => {
+    if (!window.Tesseract) await loadTessScript(TESS_JS);
+    tessWorker = await window.Tesseract.createWorker('deu', 1, { langPath: TESS_LANG, logger: (m) => tessLog(m) });
+    await tessWorker.setParameters({ tessedit_pageseg_mode: '4', preserve_interword_spaces: '1' }); // eine Spalte, Zeilen bleiben erhalten
+    return tessWorker;
+  })().catch((e) => { tessPromise = null; throw e; });
+  return tessPromise;
+}
+async function stopOcr() { const w = tessWorker; tessWorker = null; tessPromise = null; try { await w?.terminate(); } catch { /* egal */ } }
+
+// Bild für die Erkennung vorbereiten: Drehung laut Kamera, passende Größe, Graustufen, Kontrast spreizen
+async function loadBitmap(file) {
+  try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch {
+    const url = URL.createObjectURL(file);
+    try { return await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; }); } finally { URL.revokeObjectURL(url); }
+  }
+}
+function prepareOcrCanvas(bmp) {
+  const w0 = bmp.width, h0 = bmp.height, long = Math.max(w0, h0), short = Math.min(w0, h0);
+  let k = 1;
+  if (long > 2400) k = 2400 / long;                 // riesige Handyfotos verkleinern (Tempo, Speicher)
+  else if (short < 900) k = Math.min(2, 1200 / short); // kleine Bilder hochskalieren, Ziffern werden lesbarer
+  const c = document.createElement('canvas');
+  c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data, hist = new Uint32Array(256);
+  for (let i = 0; i < d.length; i += 4) { const g = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0; d[i] = g; hist[g]++; }
+  const total = d.length / 4; let acc = 0, lo = 0, hi = 255;
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= total * 0.02) { lo = v; break; } }
+  acc = 0;
+  for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= total * 0.02) { hi = v; break; } }
+  const span = Math.max(40, hi - lo);
+  for (let i = 0; i < d.length; i += 4) { const v = Math.max(0, Math.min(255, ((d[i] - lo) * 255) / span)); d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+// Ergebnis: { text, words:[{text,x0,y0,x1,y1}], cw, ch, bmp }
+async function ocrPhoto(file, onProgress) {
+  const bmp = await loadBitmap(file);
+  const canvas = prepareOcrCanvas(bmp);
+  const worker = await getOcr();
+  tessLog = (m) => { if (m.status === 'recognizing text') onProgress?.(Math.round(m.progress * 100)); };
+  const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
+  const words = [];
+  for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) for (const w of l.words || [])
+    if (w.text && w.bbox) words.push({ text: w.text, x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 });
+  if (!words.length) for (const w of data.words || []) if (w.text && w.bbox) words.push({ text: w.text, x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 });
+  return { text: data.text || '', words, cw: canvas.width, ch: canvas.height, bmp };
+}
+// Vorschau des Fotos mit Markierung der gefundenen Stellen (gelb = Betrag, blau = Datum)
+function photoThumb(o, fund) {
+  const s = Math.min(1, 700 / o.bmp.width), c = document.createElement('canvas');
+  c.width = Math.round(o.bmp.width * s); c.height = Math.round(o.bmp.height * s);
+  const ctx = c.getContext('2d');
+  ctx.drawImage(o.bmp, 0, 0, c.width, c.height);
+  ctx.globalCompositeOperation = 'multiply';
+  const f = c.width / o.cw;
+  for (const [raw, color] of [[fund?.betrag, 'rgba(255,214,0,.6)'], [fund?.datum, 'rgba(90,160,216,.5)']]) {
+    if (!raw) continue;
+    ctx.fillStyle = color;
+    for (const w of o.words) if (w.text.includes(raw.trim())) ctx.fillRect(w.x0 * f - 2, w.y0 * f - 2, (w.x1 - w.x0) * f + 4, (w.y1 - w.y0) * f + 4);
+  }
+  return c.toDataURL('image/jpeg', 0.72);
+}
+
 const manualRow = (file, art, hinweis) => ({ art, typ: 'Mietauto', datum: '', betrag: null, waehrung: 'EUR', kurs: 1, sicher: false, quelle: file.name, hinweis, regel: null });
 
 async function addFiles(files) {
@@ -695,13 +775,24 @@ async function addFiles(files) {
     const key = file.name + file.size;
     if (state.rows.some((r) => r.file === key)) { st.textContent = `„${file.name}“ ist schon dabei.`; continue; }
     st.textContent = `Lese ${file.name} …`;
-    let rows, doc = null;
+    let rows, doc = null, ocrRes = null;
     try {
       if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
         const res = await pdfLoad(file);
         doc = res.doc; pageCache[key] = res.texts;
         rows = classifyDocument(res.texts, file.name).map((r) => ({ ...r, art: 'pdf' }));
-      } else rows = [manualRow(file, 'foto', 'Foto')];
+      } else {
+        try {
+          let lastP = -1;
+          if (!tessPromise) st.textContent = `Texterkennung wird geladen (beim ersten Mal ein paar MB) …`;
+          ocrRes = await ocrPhoto(file, (p) => { if (p !== lastP) { lastP = p; st.textContent = `Texterkennung ${file.name} … ${p} %`; } });
+          pageCache[key] = [ocrRes.text];
+          rows = classifyDocument([ocrRes.text], file.name).map((r) => ({ ...r, art: 'foto', ocr: true, sicher: false, ocrText: ocrRes.text.slice(0, 3000) }));
+        } catch (err) {
+          console.warn('Texterkennung fehlgeschlagen', err);
+          rows = [{ ...manualRow(file, 'foto', 'Foto'), ocrFehler: true }];
+        }
+      }
     } catch (err) {
       console.error(err);
       rows = [manualRow(file, 'pdf-fehler', 'PDF nicht lesbar')];
@@ -711,13 +802,14 @@ async function addFiles(files) {
       r.id = uid(); r.file = key; r.kurs ??= 1;
       r.orig = { typ: r.typ, betrag: r.betrag, datum: r.datum };
       try {
-        const th = doc ? await renderPdfPreview(doc, r.seite ?? 0, r.fund) : await imageThumb(file);
+        const th = doc ? await renderPdfPreview(doc, r.seite ?? 0, r.fund) : ocrRes ? photoThumb(ocrRes, r.fund) : await imageThumb(file);
         if (th) thumbs[r.id] = th;
       } catch (err) { console.warn('Keine Vorschau', err); }
       state.rows.push(r);
     }
   }
   st.textContent = '';
+  stopOcr();
   saveThumbs(); save(); renderRows(); renderSheet();
 }
 
@@ -727,7 +819,7 @@ const maskText = (s) => s
   .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[E-Mail]');
 const changedByUser = (r) => { const o = r.orig; return !!o && (o.typ !== r.typ || Number(o.betrag) !== Number(r.betrag) || (o.datum || '') !== (r.datum || '')); };
 // Belege, bei denen die Erkennung unsicher war, fehlte oder von Hand korrigiert wurde
-const reportable = () => state.rows.map((r, i) => ({ r, i })).filter(({ r }) => r.art === 'pdf' && (!r.regel || r.sicher === false || changedByUser(r)));
+const reportable = () => state.rows.map((r, i) => ({ r, i })).filter(({ r }) => (r.art === 'pdf' || r.ocr) && (!r.regel || r.sicher === false || changedByUser(r)));
 async function pageText(r) {
   if (!pageCache[r.file]) { // nach dem Neuladen: Text aus dem gespeicherten Original neu lesen
     try { const rec = await fget(r.file); if (rec) pageCache[r.file] = (await pdfLoad(new File([rec.blob], rec.name, { type: rec.type }))).texts; } catch (e) { console.warn(e); }
@@ -741,7 +833,7 @@ async function openReportFor(entries, intro) {
   const o = (r) => r.orig || r;
   const parts = ['RKA: Erkennung melden', `${entries.length} Beleg(e)`, ''];
   for (const { r, i } of entries) {
-    const txt = r.art === 'pdf' ? await pageText(r) : null;
+    const txt = r.ocr ? maskText(r.ocrText || '').trim().slice(0, 3500) || null : r.art === 'pdf' ? await pageText(r) : null;
     parts.push(`=== Beleg ${i + 1} ===`,
       `Erkannt als: ${o(r).typ}, Betrag ${o(r).betrag ?? '–'} ${r.waehrung || 'EUR'}, Datum ${o(r).datum || '–'} (Regel: ${r.regel || 'keine'}${r.sicher === false ? ', unsicher' : ''})`,
       `Richtig wäre (vom Nutzer eingetragen): Typ ${r.typ}, Betrag ${r.betrag ?? '___'}, Datum ${r.datum || '___'}`,
@@ -788,7 +880,7 @@ function warnings() {
     if (r.betrag == null) w.push(`Beleg ${i + 1}: Betrag fehlt`);
     if ((r.waehrung || 'EUR') !== 'EUR' && !(Number(r.kurs) > 0 && Number(r.kurs) !== 1)) w.push(`Beleg ${i + 1}: Wechselkurs für ${r.waehrung} prüfen`);
     if (!r.datum) w.push(`Beleg ${i + 1}: Datum fehlt`);
-    if (r.sicher === false && r.betrag != null && r.art === 'pdf') w.push(`Beleg ${i + 1}: Betrag und Datum sind nur eine Vermutung, bitte bestätigen`);
+    if (r.sicher === false && r.betrag != null && (r.art === 'pdf' || r.ocr)) w.push(`Beleg ${i + 1}: Betrag und Datum sind nur eine Vermutung, bitte bestätigen`);
     if (isPartial(r) && !komOnly(r)) w.push(`Beleg ${i + 1}: Kommentar zur anteiligen Abrechnung fehlt`);
   });
   if (state.rows.length > MAXROWS) w.push(`Das Formular hat ${MAXROWS} Zeilen, du hast ${state.rows.length} Belege`);
