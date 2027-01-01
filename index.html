@@ -319,6 +319,71 @@ function classifyPage(t) {
   return null;
 }
 
+
+// ---- Standardregel: unbekannte Belege -> Betrag und Datum nur raten (Nutzer muss bestätigen) ----
+const MONATE = { jan: 1, januar: 1, feb: 2, februar: 2, mär: 3, mar: 3, märz: 3, maerz: 3, march: 3, apr: 4, april: 4, mai: 5, may: 5, jun: 6, juni: 6, june: 6, jul: 7, juli: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9, okt: 10, oct: 10, oktober: 10, october: 10, nov: 11, november: 11, dez: 12, dec: 12, dezember: 12, december: 12 };
+const BETRAG_STARK = /(gesamtbetrag|rechnungsbetrag|endbetrag|zahlbetrag|zu zahlen|gesamtsumme|gesamt|summe|total|amount due|grand total|brutto|bezahlt|zahlung|betrag)/i;
+const BETRAG_NEG = /(mwst|ust|steuer|vat|netto|net\b|rabatt|pfand|trinkgeld|rückgeld|gegeben|tax|discount|%)/i;
+function guessAmounts(t) {
+  const out = [], re = /(?:(€|EUR|Euro)\s*)?(\d{1,3}(?:[.\s]\d{3})*,\d{2}|\d{1,3}(?:,\d{3})*\.\d{2}|\d+[.,]\d{2})(?![\d%])(?:\s*(€|EUR|Euro))?/gi;
+  let m;
+  while ((m = re.exec(t))) {
+    const raw = m[2], v = parseNum(raw);
+    if (v == null || v <= 0 || v > 100000) continue;
+    const before = t.slice(Math.max(0, m.index - 45), m.index), after = t.slice(m.index + m[0].length, m.index + m[0].length + 8);
+    if (/^\s*%/.test(after)) continue;
+    let score = 0;
+    if (m[1] || m[3]) score += 2;
+    const line = before.split('\n').pop();
+    if (BETRAG_STARK.test(line)) score += 3;
+    if (BETRAG_NEG.test(line)) score -= 3;
+    out.push({ raw, v, score, pos: m.index });
+  }
+  return out;
+}
+function guessDates(t) {
+  const out = [], now = new Date().getFullYear();
+  const add = (m, y, mo, d, raw) => {
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < now - 5 || y > now + 1) return;
+    const line = t.slice(Math.max(0, m.index - 30), m.index).split('\n').pop();
+    let score = 0;
+    if (/(rechnungsdatum|belegdatum|datum|date|kaufdatum|buchungsdatum|ausgestellt|leistungsdatum|bon|issued)/i.test(line)) score += 3;
+    if (/(fällig|faellig|due|zahlungsziel|zahlbar bis|gültig|geburt|von|bis)/i.test(line)) score -= 3;
+    out.push({ raw, iso: iso(y, mo, d), score, pos: m.index });
+  };
+  let m;
+  const r1 = /(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?!\d)/g;
+  while ((m = r1.exec(t))) add(m, m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2], +m[1], m[0]);
+  const r2 = /(\d{1,2})\/(\d{1,2})\/(\d{4})/g;
+  while ((m = r2.exec(t))) add(m, +m[3], +m[2], +m[1], m[0]);
+  const r3 = /(\d{4})-(\d{2})-(\d{2})/g;
+  while ((m = r3.exec(t))) add(m, +m[1], +m[2], +m[3], m[0]);
+  const r4 = /(\d{1,2})\.?\s+([A-Za-zäÄ]{3,9})\.?,?\s+(\d{4})/g;
+  while ((m = r4.exec(t))) { const mo = MONATE[m[2].toLowerCase()]; if (mo) add(m, +m[3], mo, +m[1], m[0]); }
+  return out;
+}
+function guessTyp(t) {
+  if (/(flug|boarding|airline|passagier|itinerary|flight)/i.test(t)) return 'Flug';
+  if (/(deutschlandticket|einzelfahrschein|tageskarte|nahverkehr|u-bahn|s-bahn|straßenbahn|tram\b|\bmvv\b|\brmv\b|\bbvg\b|\bvgn\b|\bhvv\b)/i.test(t)) return 'Nahverkehr';
+  if (/(taxi|uber\b|bolt\b|free now)/i.test(t)) return 'Taxi / ÖPNV';
+  if (/(bahn|zug\b|fahrkarte|flixbus|fernbus)/i.test(t)) return 'Fernverkehr (Bahn/Bus)';
+  return 'Sonstiges';
+}
+// Bestes Betrag-/Datum-Paar über alle Seiten; null, wenn gar nichts gefunden wurde
+function guessDocument(pageTexts) {
+  let bestA = null, bestD = null;
+  pageTexts.forEach((t, p) => {
+    for (const a of guessAmounts(t || '')) if (!bestA || a.score > bestA.score || (a.score === bestA.score && (a.v > bestA.v))) bestA = { ...a, p };
+    for (const d of guessDates(t || '')) if (!bestD || d.score > bestD.score) bestD = { ...d, p };
+  });
+  if (!bestA && !bestD) return null;
+  const all = pageTexts.join('\n'), p = bestA ? bestA.p : bestD.p;
+  const cur = /[$]/.test(all) && !/€|EUR/.test(all) ? 'USD' : /£/.test(all) ? 'GBP' : currency(all);
+  return { typ: guessTyp(all), betrag: bestA ? bestA.v : null, datum: bestD ? bestD.iso : '', waehrung: cur, sicher: false, guess: true, seite: p,
+    regel: 'Standardregel (Vermutung)', fund: { betrag: bestA ? bestA.raw : null, datum: bestD ? bestD.raw : null },
+    hinweis: 'Betrag und Datum sind nur geraten' };
+}
+
 // Ganzes Dokument: alle Seiten prüfen. Nicht erkannte Dokumente ergeben eine leere Zeile zum Ausfüllen.
 function classifyDocument(pageTexts, fileName) {
   const out = [];
@@ -328,6 +393,8 @@ function classifyDocument(pageTexts, fileName) {
   });
   if (!out.length) {
     if (pageTexts.some((t) => classifyPage(t)?.skip)) return [];
+    const g = guessDocument(pageTexts);
+    if (g) { out.push({ ...g, quelle: `${fileName}${pageTexts.length > 1 ? ` (S. ${g.seite + 1})` : ''}` }); return out; }
     out.push({ typ: 'Sonstiges', betrag: null, datum: '', waehrung: 'EUR', sicher: false, quelle: fileName, seite: 0, regel: null,
       hinweis: 'Nicht erkannt (Scan/Foto?) – bitte von Hand eintragen' });
   }
@@ -446,7 +513,10 @@ function notesHtml(r) {
   if (r.art === 'pdf-fehler') n.push(note('warn', 'Das PDF konnte nicht gelesen werden (offline?). Bitte von Hand eintragen.'));
   if (r.art === 'pdf' && !r.regel) n.push(note('warn', '<b>Nicht erkannt.</b> Bitte von Hand eintragen und den Beleg melden, damit die Erkennung besser wird.'));
   if (r.regel) {
-    n.push(note('ok', `Erkannt mit Regel „${esc(r.regel)}“`));
+    n.push(r.guess ? (r.sicher === false
+      ? note('warn', '<b>Nur eine Vermutung.</b> Für diesen Beleg gibt es noch keine Regel. Betrag und Datum wurden aus dem Text geraten. Bitte mit dem Beleg vergleichen, bei Bedarf korrigieren und bestätigen. <button class="link" data-confirm>Stimmt so, bestätigen</button>')
+      : note('ok', 'Vermutung bestätigt.'))
+      : note('ok', `Erkannt mit Regel „${esc(r.regel)}“`));
     if (o.typ && o.typ !== r.typ) n.push(note('edit', `Verkehrsmittel von Hand geändert (vorher: ${esc(o.typ)})`));
     if (r.fund?.betrag) {
       const geaendert = Number(r.betrag) !== Number(o.betrag);
@@ -457,7 +527,7 @@ function notesHtml(r) {
       n.push(note('datum', `<b>Datum ${esc(fmtDate(o.datum))}</b> gefunden als „${esc(r.fund.datum)}“${geaendert ? `<br>✎ von Hand geändert auf <b>${esc(fmtDate(r.datum))}</b>` : ''}`));
     } else n.push(note('warn', 'Kein Datum gefunden.'));
     if (thumbs[r.id]) n.push(note('info', 'Markierung im Beleg: gelb = Betrag, blau = Datum'));
-    if (r.sicher === false) n.push(note('warn', '<b>Bitte prüfen:</b> Anbieter nicht genau bekannt, Betrag und Datum stammen aus der allgemeinen Suche.'));
+    if (r.sicher === false && !r.guess) n.push(note('warn', '<b>Bitte prüfen:</b> Anbieter nicht genau bekannt, Betrag und Datum stammen aus der allgemeinen Suche. <button class="link" data-confirm>Stimmt so, bestätigen</button>'));
   }
   if (isPartial(r)) {
     n.push(note('edit', `<b>Anteilig:</b> ${r.tn} von ${r.td} → ${money(share(r))} € von ${money(r.betrag)} ${esc(r.waehrung || 'EUR')} werden abgerechnet.`));
@@ -517,6 +587,7 @@ $('#rows').addEventListener('click', (e) => {
   if (!card) return;
   const r = state.rows[+card.dataset.i];
   if (e.target.matches('[data-report]')) return openReport(r);
+  if (e.target.matches('[data-confirm]')) { r.sicher = true; card.classList.remove('check'); card.querySelector('.notes').innerHTML = notesHtml(r); save(); updateGate(); renderSheet(); return; }
   if (e.target.matches('[data-zoom]')) { $('#zoom img').src = thumbs[r.id]; return $('#zoom').showModal(); }
   if (e.target.matches('[data-aadd]')) { anlTarget = r.id; return $('#anlFile').click(); }
   if (e.target.matches('[data-adel]')) {
@@ -717,6 +788,7 @@ function warnings() {
     if (r.betrag == null) w.push(`Beleg ${i + 1}: Betrag fehlt`);
     if ((r.waehrung || 'EUR') !== 'EUR' && !(Number(r.kurs) > 0 && Number(r.kurs) !== 1)) w.push(`Beleg ${i + 1}: Wechselkurs für ${r.waehrung} prüfen`);
     if (!r.datum) w.push(`Beleg ${i + 1}: Datum fehlt`);
+    if (r.sicher === false && r.betrag != null && r.art === 'pdf') w.push(`Beleg ${i + 1}: Betrag und Datum sind nur eine Vermutung, bitte bestätigen`);
     if (isPartial(r) && !komOnly(r)) w.push(`Beleg ${i + 1}: Kommentar zur anteiligen Abrechnung fehlt`);
   });
   if (state.rows.length > MAXROWS) w.push(`Das Formular hat ${MAXROWS} Zeilen, du hast ${state.rows.length} Belege`);
