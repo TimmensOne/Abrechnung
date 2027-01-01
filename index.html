@@ -962,29 +962,159 @@ async function sheetImage(el) {
     onclone: (doc, c) => { c.style.zoom = '1'; c.style.border = '0'; c.style.margin = '0'; c.style.padding = '0'; c.style.width = 'auto'; } });
   return { canvas, wmm: canvas.width / scale * 25.4 / 96, hmm: canvas.height / scale * 25.4 / 96 };
 }
-async function photoJpeg(file) {
+
+// Formular als Vektor ins PDF: Position, Farben, Rahmen und Text jedes Elements aus dem Browser lesen und mit pdf-lib zeichnen.
+async function vectorSheet(out, el, A4) {
+  const L = window.PDFLib, { StandardFonts, rgb } = L;
+  const fonts = { reg: await out.embedFont(StandardFonts.Helvetica), bold: await out.embedFont(StandardFonts.HelveticaBold) };
+  const sets = new Map([[fonts.reg, new Set(fonts.reg.getCharacterSet())], [fonts.bold, new Set(fonts.bold.getCharacterSet())]]);
+  const safe = (f, t) => [...t.normalize('NFC')].map((ch) => (sets.get(f).has(ch.codePointAt(0)) ? ch : '?')).join('');
+  const host = document.createElement('div'); host.style.cssText = 'position:absolute;left:-12000px;top:0';
+  const root = el.cloneNode(true);
+  Object.assign(root.style, { zoom: '1', border: '0', margin: '0', padding: '0', width: 'calc(1295*var(--u))' });
+  host.appendChild(root); document.body.appendChild(host);
+  try {
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    const R = root.getBoundingClientRect();
+    const k = Math.min(1, (180 / (R.width * 25.4 / 96)), (277 / (R.height * 25.4 / 96))), F = 0.75 * k;
+    const X = (px) => 15 * MM + (px - R.left) * F, Y = (px) => A4[1] - 10 * MM - (px - R.top) * F;
+    const page = out.addPage(A4);
+    const col = (str) => { const m = str && str.match(/rgba?\(([^)]+)\)/); if (!m) return null; const v = m[1].split(',').map((x) => parseFloat(x)); return { c: rgb(v[0] / 255, v[1] / 255, v[2] / 255), a: v.length > 3 ? v[3] : 1 }; };
+    const range = document.createRange();
+    const text = (node, cs) => {
+      const str = node.data; if (!str.trim()) return;
+      const size = parseFloat(cs.fontSize), bold = parseInt(cs.fontWeight, 10) >= 600 || cs.fontWeight === 'bold';
+      const font = bold ? fonts.bold : fonts.reg, color = col(cs.color) || { c: rgb(0, 0, 0) };
+      const lines = []; let line = null;
+      for (let i = 0; i < str.length; i++) {
+        if (str[i] === '\n') continue;
+        range.setStart(node, i); range.setEnd(node, i + 1);
+        const q = range.getClientRects()[0]; if (!q || q.width === 0) continue;
+        if (!line || Math.abs(q.bottom - line.bottom) > size * 0.5) { line = { left: q.left, bottom: q.bottom, text: '' }; lines.push(line); }
+        line.text += str[i];
+      }
+      for (const ln of lines) {
+        const t = safe(font, ln.text.replace(/\s+$/, '')); if (!t) continue;
+        const base = ln.bottom - size * 0.212;
+        page.drawText(t, { x: X(ln.left), y: Y(base), size: size * F, font, color: color.c });
+        if ((cs.textDecorationLine || '').includes('underline')) {
+          const w = font.widthOfTextAtSize(t, size);
+          page.drawLine({ start: { x: X(ln.left), y: Y(base + size * 0.1) }, end: { x: X(ln.left + w), y: Y(base + size * 0.1) }, thickness: Math.max(0.5, size * 0.065) * F, color: color.c });
+        }
+      }
+    };
+    const paint = async (e, top) => {
+      const cs = getComputedStyle(e);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return;
+      const r = e.getBoundingClientRect();
+      const bg = col(cs.backgroundColor);
+      if (bg && bg.a > 0 && r.width > 0 && r.height > 0) page.drawRectangle({ x: X(r.left), y: Y(r.bottom), width: r.width * F, height: r.height * F, color: bg.c, opacity: bg.a < 1 ? bg.a : undefined });
+      if (e.tagName === 'IMG' && e.src) {
+        try {
+          const bytes = await (await fetch(e.src)).arrayBuffer();
+          const img = /^data:image\/jpe?g/.test(e.src) ? await out.embedJpg(bytes) : await out.embedPng(bytes);
+          page.drawImage(img, { x: X(r.left), y: Y(r.bottom), width: r.width * F, height: r.height * F });
+        } catch (err) { console.warn('Bild nicht eingebettet', err); }
+      }
+      for (const [side, a, b] of [['Top', [r.left, r.top], [r.right, r.top]], ['Bottom', [r.left, r.bottom], [r.right, r.bottom]], ['Left', [r.left, r.top], [r.left, r.bottom]], ['Right', [r.right, r.top], [r.right, r.bottom]]]) {
+        const w = parseFloat(cs['border' + side + 'Width']), st = cs['border' + side + 'Style'], bc = col(cs['border' + side + 'Color']);
+        if (!(w > 0) || st === 'none' || st === 'hidden' || !bc) continue;
+        const o = side === 'Top' ? [0, w / 2] : side === 'Bottom' ? [0, -w / 2] : side === 'Left' ? [w / 2, 0] : [-w / 2, 0];
+        const dash = st === 'dotted' ? [w * F, w * F * 1.5] : st === 'dashed' ? [3 * w * F, 2 * w * F] : undefined;
+        page.drawLine({ start: { x: X(a[0] + o[0]), y: Y(a[1] + o[1]) }, end: { x: X(b[0] + o[0]), y: Y(b[1] + o[1]) }, thickness: w * F, color: bc.c, dashArray: dash });
+      }
+      const clip = e !== root && ((cs.overflowX !== 'visible') || (cs.overflowY !== 'visible'));
+      if (clip) page.pushOperators(L.pushGraphicsState(), L.rectangle(X(r.left), Y(r.bottom), r.width * F, r.height * F), L.clip(), L.endPath());
+      for (const n of e.childNodes) { if (n.nodeType === 3) text(n, cs); else if (n.nodeType === 1) await paint(n); }
+      if (clip) page.pushOperators(L.popGraphicsState());
+    };
+    await paint(root);
+  } finally { host.remove(); }
+}
+async function photoJpeg(file, side = 2400, quality = 0.85) {
   const bmp = await createImageBitmap(file);
-  const s = Math.min(1, 2400 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  const s = Math.min(1, side / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
   c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
-  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', quality));
   return { bytes: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height };
 }
-async function buildFinalPdf(setStatus) {
+
+// Formularseite: wenige Farben (Linien, Text, Flächen) -> als Bild mit 256-Farben-Palette + Flate, statt als 1,4-MB-PNG.
+async function indexedData(canvas) {
+  if (typeof CompressionStream === 'undefined') return null;
+  const W = canvas.width, H = canvas.height, px = canvas.getContext('2d').getImageData(0, 0, W, H).data;
+  const hist = new Map();
+  for (let i = 0; i < px.length; i += 4) { const k = (px[i] << 16) | (px[i + 1] << 8) | px[i + 2]; hist.set(k, (hist.get(k) || 0) + 1); }
+  // Median Cut über die vorkommenden Farben (gewichtet nach Häufigkeit)
+  let boxes = [[...hist.keys()].map((k) => [k >> 16, (k >> 8) & 255, k & 255, hist.get(k)])];
+  while (boxes.length < 256) {
+    let bi = -1, best = -1, ch = 0;
+    boxes.forEach((b, i) => { if (b.length < 2) return; for (let c = 0; c < 3; c++) { let lo = 255, hi = 0; for (const p of b) { lo = Math.min(lo, p[c]); hi = Math.max(hi, p[c]); } if (hi - lo > best) { best = hi - lo; bi = i; ch = c; } } });
+    if (bi < 0 || best <= 0) break;
+    const b = boxes[bi].sort((a, z) => a[ch] - z[ch]); let tot = 0; b.forEach((p) => (tot += p[3]));
+    let acc = 0, cut = 1; for (let i = 0; i < b.length - 1; i++) { acc += b[i][3]; cut = i + 1; if (acc >= tot / 2) break; }
+    boxes.splice(bi, 1, b.slice(0, cut), b.slice(cut));
+  }
+  const pal = boxes.map((b) => { let t = 0, r = 0, g = 0, bl = 0; for (const p of b) { t += p[3]; r += p[0] * p[3]; g += p[1] * p[3]; bl += p[2] * p[3]; } return [Math.round(r / t), Math.round(g / t), Math.round(bl / t)]; });
+  // jede vorkommende Farbe der nächsten Palettenfarbe zuordnen (weiß bleibt exakt weiß)
+  const map = new Map();
+  for (const k of hist.keys()) {
+    const r = k >> 16, g = (k >> 8) & 255, b = k & 255; let bi = 0, bd = 1e9;
+    for (let i = 0; i < pal.length; i++) { const d = (pal[i][0] - r) ** 2 + (pal[i][1] - g) ** 2 + (pal[i][2] - b) ** 2; if (d < bd) { bd = d; bi = i; } }
+    map.set(k, bi);
+  }
+  const idx = new Uint8Array(W * H);
+  for (let i = 0, j = 0; i < px.length; i += 4, j++) idx[j] = map.get((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]);
+  const comp = new Uint8Array(await new Response(new Blob([idx]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  const hex = pal.map((c) => c.map((v) => v.toString(16).padStart(2, '0')).join('')).join('').padEnd(768 * 2, '0');
+  return { comp, hex, W, H };
+}
+function embedIndexed(out, d) {
+  const { PDFName, PDFHexString } = window.PDFLib, { comp, hex, W, H } = d;
+  const stream = out.context.stream(comp, { Type: 'XObject', Subtype: 'Image', Width: W, Height: H, BitsPerComponent: 8, Filter: 'FlateDecode',
+    ColorSpace: [PDFName.of('Indexed'), PDFName.of('DeviceRGB'), 255, PDFHexString.of(hex)] });
+  return out.context.register(stream);
+}
+// Abgabe: ein PDF, höchstens 2 MB. Wir bleiben bewusst etwas darunter (beide Lesarten von „2 MB“ sind dann erfüllt).
+const PDF_LIMIT = 1.9e6;
+// Komprimierstufen: Foto [längste Seite px, JPEG-Qualität], Formular als JPEG, PDF-Belegseiten ab X Byte als Bild [Breite px, Qualität]
+const LEVELS = [
+  { photo: [2400, 0.85], formJpeg: 0 },
+  { photo: [1800, 0.75], formJpeg: 0 },
+  { photo: [1400, 0.65], formJpeg: 0 },
+  { photo: [1100, 0.55], formJpeg: 0, raster: [120e3, 1400, 0.6] },
+  { photo: [900, 0.45], formJpeg: 0, raster: [50e3, 1100, 0.5] },
+];
+const fmtMB = (n) => (n / 1e6).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' MB';
+const canvasBlob = (c, type, q) => new Promise((r) => c.toBlob(r, type, q));
+
+async function buildFinalPdf(setStatus, lv, cache) {
   const { PDFDocument, StandardFonts, rgb } = await loadScript('pdflib', 'PDFLib');
   const out = await PDFDocument.create();
   const A4 = [210 * MM, 297 * MM], font = await out.embedFont(StandardFonts.HelveticaBold);
-  const addSheet = async (el, msg) => {
-    setStatus(msg);
-    const { canvas, wmm, hmm } = await sheetImage(el);
+  const addSheet = async (el, key, msg) => {
+    try { await vectorSheet(out, el, A4); return; } // bevorzugt: echter Text und Vektor
+    catch (err) { console.warn('Vektor-Formular nicht möglich, nehme Bild', err); }
+    if (!cache.sheets[key]) { setStatus(msg); cache.sheets[key] = await sheetImage(el); } // Notlösung: html2canvas nur einmal
+    const { canvas, wmm, hmm } = cache.sheets[key];
     const maxW = 180, maxH = 277, k = Math.min(1, maxW / wmm, maxH / hmm);
-    const img = await out.embedPng(await new Promise((r) => canvas.toBlob(r, 'image/png')).then((b) => b.arrayBuffer()));
-    const pg = out.addPage(A4), w = wmm * k * MM, h = hmm * k * MM;
-    pg.drawImage(img, { x: 15 * MM, y: A4[1] - 10 * MM - h, width: w, height: h });
+    const pg = out.addPage(A4), w = wmm * k * MM, h = hmm * k * MM, x = 15 * MM, y = A4[1] - 10 * MM - h;
+    const cs = cache.sheets[key];
+    if (cs.idx === undefined) cs.idx = await indexedData(canvas); // Farbreduktion nur einmal
+    const ref = lv.formJpeg || !cs.idx ? null : embedIndexed(out, cs.idx);
+    if (ref) { // Palettenbild selbst auf die Seite setzen
+      const { PDFName, pushGraphicsState, popGraphicsState, concatTransformationMatrix, drawObject } = window.PDFLib;
+      const name = pg.node.newXObject('FormImg', ref);
+      pg.pushOperators(pushGraphicsState(), concatTransformationMatrix(w, 0, 0, h, x, y), drawObject(name), popGraphicsState());
+    } else {
+      const blob = await canvasBlob(canvas, 'image/jpeg', lv.formJpeg || 0.9), img = await out.embedJpg(await blob.arrayBuffer());
+      pg.drawImage(img, { x, y, width: w, height: h });
+    }
   };
-  await addSheet(document.querySelector('#sheetmount .sheet'), 'Erstelle Formular …');
+  await addSheet(document.querySelector('#sheetmount .sheet'), 'form', 'Erstelle Formular …');
   // Belege und Anlagen in Reihenfolge, jede Seite nur einmal
-  const missing = [], done = new Map(), items = pdfItems();
+  const missing = [], done = new Map(), items = pdfItems(), parts = [];
   for (const it of items) {
     setStatus(`Füge Beleg ${it.n} an …`);
     const rec = await fget(it.file);
@@ -993,36 +1123,75 @@ async function buildFinalPdf(setStatus) {
     const label = (pg) => { const { height } = pg.getSize(); const t = `Beleg ${it.n} · ${it.dok}`, sz = 9, tw = font.widthOfTextAtSize(t, sz);
       pg.drawRectangle({ x: 8, y: height - 20, width: tw + 8, height: 14, color: rgb(1, 1, 1), opacity: 0.85 });
       pg.drawText(t, { x: 12, y: height - 16, size: sz, font, color: rgb(0, 0, 0) }); };
+    const fitImage = async (bytes, w, h) => {
+      const emb = await out.embedJpg(bytes), pg = out.addPage(A4), m = 12 * MM;
+      const k = Math.min((A4[0] - 2 * m) / w, (A4[1] - 2 * m) / h);
+      pg.drawImage(emb, { x: (A4[0] - w * k) / 2, y: A4[1] - m - h * k, width: w * k, height: h * k }); label(pg);
+    };
     try {
       if (it.art === 'pdf') {
         let src = done.get(it.file);
         if (!src) { src = await PDFDocument.load(buf, { ignoreEncryption: true }); done.set(it.file, src); }
-        const [pg] = await out.copyPages(src, [Math.min(it.page, src.getPageCount() - 1)]);
+        const idx = Math.min(it.page, src.getPageCount() - 1), ck = `${it.file}#${idx}`;
+        if (lv.raster) { // große PDF-Seite als Bild einbetten (fällt dann aus dem Text heraus, spart aber viel Platz)
+          if (cache.pageSize[ck] == null) { const t = await PDFDocument.create(); const [p] = await t.copyPages(src, [idx]); t.addPage(p); cache.pageSize[ck] = (await t.save()).length; }
+          if (cache.pageSize[ck] > lv.raster[0]) {
+            setStatus(`Komprimiere Beleg ${it.n} …`);
+            const j = await rasterPdfPage(rec, idx, lv.raster[1], lv.raster[2]);
+            if (j) { await fitImage(j.bytes, j.w, j.h); parts.push({ n: it.n, dok: it.dok, size: j.bytes.length }); continue; }
+          }
+        }
+        const [pg] = await out.copyPages(src, [idx]);
         out.addPage(pg); label(pg);
+        parts.push({ n: it.n, dok: it.dok, size: cache.pageSize[ck] ?? null });
       } else {
-        const j = await photoJpeg(new File([rec.blob], rec.name, { type: rec.type }));
-        const emb = await out.embedJpg(j.bytes), pg = out.addPage(A4), m = 12 * MM;
-        const k = Math.min((A4[0] - 2 * m) / j.w, (A4[1] - 2 * m) / j.h);
-        pg.drawImage(emb, { x: (A4[0] - j.w * k) / 2, y: A4[1] - m - j.h * k, width: j.w * k, height: j.h * k }); label(pg);
+        const j = await photoJpeg(new File([rec.blob], rec.name, { type: rec.type }), lv.photo[0], lv.photo[1]);
+        await fitImage(j.bytes, j.w, j.h); parts.push({ n: it.n, dok: it.dok, size: j.bytes.length });
       }
     } catch (err) { console.warn('Beleg nicht anfügbar', err); if (!missing.includes(it.n)) missing.push(it.n); }
   }
   const erlEl = document.querySelector('#erlmount .sheet');
-  if (erlEl) await addSheet(erlEl, 'Erstelle Erläuterungsseite …'); // ganz am Ende, zum Unterschreiben
+  if (erlEl) await addSheet(erlEl, 'erl', 'Erstelle Erläuterungsseite …'); // ganz am Ende, zum Unterschreiben
   out.setTitle('Reisekostenabrechnung'); out.setCreator('RKA-Tool');
-  return { bytes: await out.save(), missing };
+  return { bytes: await out.save(), missing, parts };
+}
+async function rasterPdfPage(rec, idx, width, quality) {
+  try {
+    const pdfjs = await loadPdfjs();
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(await new Response(rec.blob).arrayBuffer()) }).promise;
+    const page = await doc.getPage(idx + 1), base = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: width / base.width });
+    const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: x, canvas: c, viewport: vp }).promise;
+    const blob = await canvasBlob(c, 'image/jpeg', quality);
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height };
+  } catch (e) { console.warn('Seite nicht umwandelbar', e); return null; }
+}
+// Baut das PDF und verkleinert schrittweise, bis es unter dem Limit liegt
+async function makeFinalPdf(setStatus) {
+  const cache = { sheets: {}, pageSize: {} };
+  let res = null, used = 0;
+  for (used = 0; used < LEVELS.length; used++) {
+    if (used) setStatus(`PDF ist ${fmtMB(res.bytes.length)}, komprimiere (Stufe ${used}) …`);
+    res = await buildFinalPdf(setStatus, LEVELS[used], cache);
+    if (res.bytes.length <= PDF_LIMIT) break;
+  }
+  const level = Math.min(used, LEVELS.length - 1);
+  const biggest = [...res.parts].filter((p) => p.size).sort((a, b) => b.size - a.size)[0];
+  return { ...res, level, over: res.bytes.length > PDF_LIMIT, biggest };
 }
 async function startDownload() {
   const btn = $('#dlPdf'), st = $('#dlStatus');
   btn.disabled = true; st.dataset.busy = '1'; st.textContent = 'Starte …';
   try {
-    const { bytes, missing } = await buildFinalPdf((s) => { st.textContent = s; });
+    const { bytes, missing, level, over, biggest } = await makeFinalPdf((s) => { st.textContent = s; });
     const name = ((state.p.name || 'RKA') + '_' + (state.t.zweck || 'Reise')).replace(/[^\wäöüÄÖÜß.-]+/g, '_').slice(0, 80);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
     a.download = `RKA_${name}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    const rep = reportable();
-    st.textContent = missing.length ? `PDF erstellt, aber Beleg ${missing.join(', ')} fehlt noch (Original nicht mehr vorhanden). Bitte neu hinzufügen und nochmal erstellen.` : 'PDF heruntergeladen.';
+    const mb = fmtMB(bytes.length);
+    const size = over ? ` Achtung: ${mb} sind mehr als die erlaubten 2 MB.${biggest ? ` Am größten ist Beleg ${biggest.n} (${biggest.dok}, ${fmtMB(biggest.size)}).` : ''} Bitte große Belege verkleinern (z. B. tools.pdf24.org) oder Fotos kleiner aufnehmen.` : level ? ` (${mb}, automatisch komprimiert)` : ` (${mb})`;
+    st.textContent = missing.length ? `PDF erstellt, aber Beleg ${missing.join(', ')} fehlt noch (Original nicht mehr vorhanden). Bitte neu hinzufügen und nochmal erstellen.` : 'PDF heruntergeladen' + (over ? '.' : '') + size;
   } catch (err) { console.error(err); st.textContent = 'Fehler: ' + err.message; delete st.dataset.busy; updateGate(); return; }
   delete st.dataset.busy; updateGate();
 }
